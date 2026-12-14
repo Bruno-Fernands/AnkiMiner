@@ -1,0 +1,29 @@
+# Local development. The TrueNAS version (with cloudflared and real secrets) comes in the deploy step.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ankiminer
+      POSTGRES_PASSWORD: ankiminer
+      POSTGRES_DB: ankiminer
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"  # 5433: the host's 5432 is taken; tests connect here
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ankiminer"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://ankiminer:ankiminer@db:5432/ankiminer
+    ports:
+      - "127.0.0.1:8100:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
