@@ -70,11 +70,20 @@ Popup {
 
             RowLayout {
                 Layout.fillWidth: true
-                Label {
-                    text: popup.displayed
-                    font.pixelSize: 40
-                    font.family: popup.script === "traditional" ? "Noto Sans CJK TC" : "Noto Sans CJK SC"
+                ColumnLayout {
                     Layout.fillWidth: true
+                    spacing: 0
+                    Label {
+                        text: popup.displayed
+                        font.pixelSize: 40
+                        font.family: popup.script === "traditional" ? "Noto Sans CJK TC" : "Noto Sans CJK SC"
+                    }
+                    Label {
+                        text: backend.pinyin(popup.word)
+                        color: Material.accent
+                        font.pixelSize: 18
+                        visible: text !== ""
+                    }
                 }
                 Button {
                     text: "Criar carta (E)"

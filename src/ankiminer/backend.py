@@ -306,6 +306,14 @@ class Backend(QObject):
             "frequencies": [], "dictionaries": []}
         return {"word": word, "status": self._status(word), **result}
 
+    def _reading_of(self, word: str) -> str | None:
+        return dictionary.reading(self._db, word)
+
+    @Slot(str, result=str)
+    def pinyin(self, word: str) -> str:
+        """Same reading the card gets (dictionary for words, pypinyin for single characters)."""
+        return chinese.pinyin(word, self._reading_of) if word else ""
+
     @Slot(str, str, int, int, result=list)
     def wordsAround(self, sentence: str, displayed: str, start: int, end: int) -> list:
         if not self._dictionary_ready:
@@ -364,14 +372,13 @@ class Backend(QObject):
             return
         displayed = display_sentence[start:end]
         info = self.lookup(word, displayed)
-        reading_of = lambda w: dictionary.reading(self._db, w)  # noqa: E731
         values = {
             "word": displayed,
-            "reading": chinese.pinyin(word, reading_of),
+            "reading": self.pinyin(word),
             "definition": cards.definition_html(info["dictionaries"]),
             "frequency": info["frequencies"][0]["display"] if info["frequencies"] else "",
             "sentence": cards.sentence_html(display_sentence, start, end),
-            "sentence_pinyin": chinese.sentence_pinyin(self.tokenize(display_sentence)["tokens"], reading_of),
+            "sentence_pinyin": chinese.sentence_pinyin(self.tokenize(display_sentence)["tokens"], self._reading_of),
         }
         url, wanted = self._cfg["anki_url"], set(settings["field_items"].values())
         video, sub_start, sub_end = clip.get("path", ""), clip.get("subStart"), clip.get("subEnd")
