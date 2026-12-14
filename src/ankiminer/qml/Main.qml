@@ -75,6 +75,7 @@ ApplicationWindow {
                 label: "Palavras conhecidas"
                 value: backend.knownWords
                 hint: "intervalo ≥ " + backend.knownIntervalDays + " dias"
+                      + (backend.ignoredWords ? " · " + backend.ignoredWords + " ignoradas" : "")
             }
             StatCard {
                 label: "Aprendendo"

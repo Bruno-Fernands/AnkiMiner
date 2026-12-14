@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS anki_words (
     status TEXT NOT NULL CHECK (status IN ('known', 'learning', 'new')),
     interval INTEGER NOT NULL
 );
+-- words marked "ignored" in the player (names, interjections...): never shown as unknown
+CREATE TABLE IF NOT EXISTS ignored_words (
+    word TEXT PRIMARY KEY
+);
 """
 
 
@@ -42,6 +46,22 @@ def replace_anki_words(con: sqlite3.Connection, words: dict[str, tuple[str, int]
         )
 
 
+def anki_word_status(con: sqlite3.Connection) -> dict[str, str]:
+    return dict(con.execute("SELECT word, status FROM anki_words").fetchall())
+
+
+def ignored_words(con: sqlite3.Connection) -> set[str]:
+    return {w for (w,) in con.execute("SELECT word FROM ignored_words")}
+
+
+def set_ignored(con: sqlite3.Connection, word: str, ignored: bool) -> None:
+    with con:
+        if ignored:
+            con.execute("INSERT OR IGNORE INTO ignored_words (word) VALUES (?)", (word,))
+        else:
+            con.execute("DELETE FROM ignored_words WHERE word = ?", (word,))
+
+
 def add_watch_session(con: sqlite3.Connection, started_at: str, seconds: float) -> None:
     with con:
         con.execute("INSERT INTO watch_sessions (started_at, seconds) VALUES (?, ?)", (started_at, seconds))
@@ -51,10 +71,12 @@ def stats(con: sqlite3.Connection) -> dict:
     seconds = con.execute("SELECT COALESCE(SUM(seconds), 0) FROM watch_sessions").fetchone()[0]
     cards = con.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
     by_status = dict(con.execute("SELECT status, COUNT(*) FROM anki_words GROUP BY status").fetchall())
+    ignored = con.execute("SELECT COUNT(*) FROM ignored_words").fetchone()[0]
     return {
         "hours_watched": seconds / 3600,
         "cards_made": cards,
         "known": by_status.get("known", 0),
         "learning": by_status.get("learning", 0),
         "new": by_status.get("new", 0),
+        "ignored": ignored,
     }

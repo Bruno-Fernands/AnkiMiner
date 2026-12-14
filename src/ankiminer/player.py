@@ -142,6 +142,10 @@ class MpvPlayer(QQuickFramebufferObject):
         self.mpv.sid = track_id
 
     @Slot()
+    def pause(self):
+        self.mpv.pause = True
+
+    @Slot()
     def togglePause(self):
         self.mpv.pause = not self.mpv.pause
 

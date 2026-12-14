@@ -19,6 +19,30 @@ ApplicationWindow {
     Material.theme: Material.Dark
     Material.accent: Material.Teal
 
+    readonly property var statusColors: ({
+        unknown: "#ff8a80", new: "#81d4fa", learning: "#ffd54f", known: "white", ignored: "white", none: "white"
+    })
+    readonly property var statusNames: ({
+        unknown: "Desconhecida", new: "Nova no Anki", learning: "Aprendendo", known: "Conhecida", ignored: "Ignorada"
+    })
+
+    function escapeHtml(s) {
+        return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")
+    }
+
+    function subtitleHtml(tokens, hovered) {
+        return tokens.map((t, i) => t.word
+            ? '<a href="' + i + '" style="color:' + statusColors[t.status] + ';text-decoration:'
+              + (hovered === String(i) ? "underline" : "none") + '">' + escapeHtml(t.text) + "</a>"
+            : escapeHtml(t.text)).join("")
+    }
+
+    function openWord(tokenIndex, x) {
+        const t = subtitleText.parsed.tokens[tokenIndex]
+        player.pause()
+        wordPopup.show(subtitleText.plain, subtitleText.parsed.sentence, t.word, t.start, t.end, x)
+    }
+
     function formatTime(s) {
         s = Math.max(0, Math.floor(s))
         const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60
@@ -70,14 +94,24 @@ ApplicationWindow {
             }
 
             Text {
+                id: subtitleText
                 objectName: "subtitle"
+                property string plain: backend.convertScript(player.subtitle, backend.subtitleScript)
+                property var parsed: { backend.statusRevision; return backend.tokenize(plain) }
+                property point lastMouse
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: parent.height * 0.06
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: parent.width * 0.9
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: backend.convertScript(player.subtitle, backend.subtitleScript)
+                textFormat: Text.RichText
+                text: playerWindow.subtitleHtml(parsed.tokens, hoveredLink)
+                onLinkActivated: link => playerWindow.openWord(parseInt(link), lastMouse.x)
+                HoverHandler {
+                    cursorShape: subtitleText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onPointChanged: subtitleText.lastMouse = point.position
+                }
                 color: "white"
                 style: Text.Outline
                 styleColor: "black"
@@ -149,13 +183,32 @@ ApplicationWindow {
                     ]
                     textRole: "text"
                     valueRole: "value"
-                    currentIndex: indexOfValue(backend.subtitleScript)
+                    currentIndex: ["original", "simplified", "traditional"].indexOf(backend.subtitleScript)
                     onActivated: backend.setSubtitleScript(currentValue)
                     ToolTip.visible: hovered
                     ToolTip.text: "Escrita da legenda"
                 }
             }
         }
+    }
+
+    Label {
+        visible: !backend.dictionaryReady
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.margins: 12
+        text: backend.dictionaryMessage
+        color: "white"
+        background: Rectangle { color: "#a0000000"; radius: 4 }
+        padding: 6
+    }
+
+    WordPopup {
+        id: wordPopup
+        script: backend.subtitleScript
+        statusNames: playerWindow.statusNames
+        statusColors: playerWindow.statusColors
+        anchorItem: subtitleText
     }
 
     FileDialog {

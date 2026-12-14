@@ -6,10 +6,13 @@ import opencc
 from PySide6.QtCore import Property, QByteArray, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
-from . import anki, config, db
+from . import anki, chinese, config, db, dictionary
+from .dictionary import Dictionary
 
 # s2t only swaps characters; the regional variants (s2twp...) would also swap vocabulary
 _SCRIPT_CONVERTERS = {"simplified": opencc.OpenCC("t2s"), "traditional": opencc.OpenCC("s2t")}
+_to_simplified = _SCRIPT_CONVERTERS["simplified"].convert
+DICTIONARY_PATH = db.DB_PATH.parent / "cedict_ts.u8"
 
 
 class Backend(QObject):
@@ -19,6 +22,8 @@ class Backend(QObject):
     statsChanged = Signal()
     settingsChanged = Signal()
     syncChanged = Signal()
+    wordStatusChanged = Signal()
+    dictionaryChanged = Signal()
     noteTypesChanged = Signal()
     fieldsReady = Signal(str, list)  # note type, its field names
     _workerDone = Signal(object, object)  # (callback, result) from a worker thread, run on the UI thread
@@ -32,6 +37,10 @@ class Backend(QObject):
         self._syncing = False
         self._sync_message = ""
         self._note_types: list[str] = []
+        self._dictionary: Dictionary | None = None
+        self._dictionary_message = "Carregando dicionário…"
+        self._status_revision = 0
+        self._load_word_status()
 
         self._workerDone.connect(lambda callback, result: callback(result))
         self._net = QNetworkAccessManager(self)
@@ -39,6 +48,7 @@ class Backend(QObject):
         self._timer.timeout.connect(self.checkAnki)
         self._timer.start()
         self.checkAnki()
+        self._load_dictionary()
 
     # --- Anki connection -------------------------------------------------
     @Slot()
@@ -137,6 +147,7 @@ class Backend(QObject):
         words, n_cards, skipped = result
         db.replace_anki_words(self._db, words)
         self._refresh_stats()
+        self._load_word_status()
         msg = f"{n_cards} cartas lidas, {len(words)} palavras."
         if skipped:
             msg += f" Cartas sem hanzi no campo escolhido: {skipped}."
@@ -169,7 +180,75 @@ class Backend(QObject):
     knownWords = _stat("known", int, statsChanged)
     learningWords = _stat("learning", int, statsChanged)
     newWords = _stat("new", int, statsChanged)
+    ignoredWords = _stat("ignored", int, statsChanged)
     del _stat
+
+    # --- Dictionary and word status ---------------------------------------
+    def _load_dictionary(self):
+        def work():
+            if not DICTIONARY_PATH.exists():
+                dictionary.download(DICTIONARY_PATH)
+            chinese.initialize()
+            return Dictionary.load(DICTIONARY_PATH)
+
+        def done(result):
+            if isinstance(result, Exception):
+                self._dictionary_message = f"Dicionário indisponível: {result}"
+            else:
+                self._dictionary, self._dictionary_message = result, ""
+            self.dictionaryChanged.emit()
+            self._bump_status()  # subtitles shown so far were not segmented yet
+
+        if not DICTIONARY_PATH.exists():
+            self._dictionary_message = "Baixando o dicionário CC-CEDICT (só na primeira vez)…"
+        self._in_background(work, done)
+
+    def _load_word_status(self):
+        # Anki words may be traditional; subtitles are looked up in simplified
+        self._word_status = {_to_simplified(w): s for w, s in db.anki_word_status(self._db).items()}
+        self._ignored = db.ignored_words(self._db)
+        self._bump_status()
+
+    def _bump_status(self):
+        self._status_revision += 1
+        self.wordStatusChanged.emit()
+
+    def _status(self, word: str) -> str:
+        if not word:
+            return "none"
+        if word in self._ignored:
+            return "ignored"
+        return self._word_status.get(word, "unknown")
+
+    statusRevision = Property(int, lambda self: self._status_revision, notify=wordStatusChanged)
+    dictionaryReady = Property(bool, lambda self: self._dictionary is not None, notify=dictionaryChanged)
+    dictionaryMessage = Property(str, lambda self: self._dictionary_message, notify=dictionaryChanged)
+
+    @Slot(str, result="QVariantMap")
+    def tokenize(self, display_text: str) -> dict:
+        if self._dictionary is None:  # jieba isn't loaded yet either
+            return {"sentence": display_text, "tokens": [{"text": display_text, "word": "", "start": 0,
+                                                          "end": len(display_text), "status": "none"}]}
+        sentence, tokens = chinese.tokenize(display_text, _to_simplified)
+        for t in tokens:
+            t["status"] = self._status(t["word"])
+        return {"sentence": sentence, "tokens": tokens}
+
+    @Slot(str, result="QVariantMap")
+    def lookup(self, word: str) -> dict:
+        entries = self._dictionary.lookup(word) if self._dictionary else []
+        return {"word": word, "entries": entries, "status": self._status(word)}
+
+    @Slot(str, int, int, result=list)
+    def wordsAround(self, sentence: str, start: int, end: int) -> list:
+        return self._dictionary.words_around(sentence, start, end) if self._dictionary else []
+
+    @Slot(str, bool)
+    def setIgnored(self, word: str, ignored: bool):
+        db.set_ignored(self._db, word, ignored)
+        self._ignored = db.ignored_words(self._db)
+        self._refresh_stats()
+        self._bump_status()
 
     # --- Player -----------------------------------------------------------
     @Slot(str, str, result=str)

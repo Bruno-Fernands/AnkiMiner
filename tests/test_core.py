@@ -2,7 +2,9 @@
 import tempfile
 from pathlib import Path
 
-from ankiminer import anki, config, db
+import opencc
+
+from ankiminer import anki, chinese, config, db, dictionary
 
 # AnkiConnect reply parsing
 assert anki.parse_version(b'{"result": 6, "error": null}') == 6
@@ -48,11 +50,51 @@ with tempfile.TemporaryDirectory() as d:
 
 # db: empty stats, then sums
 con = db.connect(Path(":memory:"))
-assert db.stats(con) == {"hours_watched": 0, "cards_made": 0, "known": 0, "learning": 0, "new": 0}
+assert db.stats(con) == {"hours_watched": 0, "cards_made": 0, "known": 0, "learning": 0, "new": 0, "ignored": 0}
 db.add_watch_session(con, "2026-12-14T10:00:00", 5400)
 con.execute("INSERT INTO cards (created_at, word) VALUES ('t', '学习')")
 db.replace_anki_words(con, words)
 db.replace_anki_words(con, words)  # re-sync replaces, doesn't duplicate
-assert db.stats(con) == {"hours_watched": 1.5, "cards_made": 1, "known": 2, "learning": 1, "new": 1}
+db.set_ignored(con, "啊", True)
+db.set_ignored(con, "啊", True)  # idempotent
+db.set_ignored(con, "嗯", True)
+db.set_ignored(con, "嗯", False)
+assert db.ignored_words(con) == {"啊"}
+assert db.stats(con) == {"hours_watched": 1.5, "cards_made": 1, "known": 2, "learning": 1, "new": 1, "ignored": 1}
+
+# pinyin tone marks
+assert dictionary.pinyin_marks("shang4 dang4") == "shàng dàng"
+assert dictionary.pinyin_marks("nu:3 hai2 zi5") == "nǚ hái zi"
+assert dictionary.pinyin_marks("gou3 xiu1 dui4 liu2") == "gǒu xiū duì liú"
+assert dictionary.pinyin_marks("Bei3 jing1") == "Běi jīng"
+assert dictionary.pinyin_marks("r5 m2") == "r m2"  # no vowel: left as is
+
+# CC-CEDICT parsing and lookups
+d = dictionary.Dictionary([
+    "# comment",
+    "上當 上当 [shang4 dang4] /taken in (by sb's deceit)/to be fooled/",
+    "帥 帅 [Shuai4] /surname Shuai/",
+    "帥 帅 [shuai4] /handsome/",
+    "會 会 [hui4] /can/",
+    "上 上 [shang4] /on/",
+    "綠帽子 绿帽子 [lu:4 mao4 zi5] /green hat/",
+    "綠 绿 [lu:4] /green/see 綠帽子|绿帽子[lu:4 mao4 zi5]/",
+])
+assert d.lookup("上当")[0]["pinyin"] == "shàng dàng"
+assert d.lookup("上當") == d.lookup("上当")  # traditional headwords work too
+assert [e["pinyin"] for e in d.lookup("帅")] == ["shuài", "Shuài"]  # proper nouns last
+assert d.lookup("绿")[0]["definitions"][1] == "see 綠帽子|绿帽子[lǜ mào zi]"
+assert d.lookup("nothing") == []
+around = d.words_around("我会上当吗", 1, 3)  # jieba's wrong token 会上
+assert [w["word"] for w in around] == ["上当", "会", "上"], around
+assert around[0] == {"word": "上当", "start": 2, "end": 4}
+
+# segmentation works on simplified text but returns the displayed (traditional) characters
+chinese.initialize()
+sentence, tokens = chinese.tokenize("他長得很帥，OK？", opencc.OpenCC("t2s").convert)
+assert sentence == "他长得很帅，OK？"
+assert [(t["text"], t["word"]) for t in tokens] == [
+    ("他", "他"), ("長", "长"), ("得", "得"), ("很", "很"), ("帥", "帅"), ("，", ""), ("OK", ""), ("？", "")], tokens
+assert "".join(t["text"] for t in tokens) == "他長得很帥，OK？"
 
 print("ok")
