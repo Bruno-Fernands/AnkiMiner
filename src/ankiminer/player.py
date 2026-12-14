@@ -185,6 +185,10 @@ def _subtitle_tracks(tracks) -> list[dict]:
             )
             or f"Faixa {t['id']}",
             "selected": bool(t.get("selected")),
+            "external": bool(t.get("external")),
+            "externalFilename": t.get("external-filename") or "",
+            "ffIndex": t.get("ff-index", -1),
+            "codec": t.get("codec") or "",
         }
         for t in (tracks or [])
         if t.get("type") == "sub"

@@ -51,6 +51,28 @@ ApplicationWindow {
             backend.setWordStatus(subtitleText.parsed.tokens[parseInt(subtitleText.hoveredLink)].word, status)
     }
 
+    // analyse the whole subtitle whenever another track gets selected
+    property var selectedTrack: player.subtitleTracks.find(t => t.selected) || null
+    property string analyzedTrackKey: "-"
+    onSelectedTrackChanged: {
+        const key = selectedTrack ? selectedTrack.id + ":" + selectedTrack.externalFilename : ""
+        if (key === analyzedTrackKey)
+            return
+        analyzedTrackKey = key
+        backend.analyzeSubtitles(source, selectedTrack || {})
+    }
+
+    function toggleStats() {
+        statsPanel.visible = !statsPanel.visible
+    }
+
+    function nextOneUnknown() {
+        const times = backend.videoStats.oneUnknownLines || []
+        const next = times.find(t => t > player.position + 0.5)
+        if (next !== undefined || times.length)
+            player.seekTo(next !== undefined ? next : times[0])  // wrap around at the end
+    }
+
     function formatTime(s) {
         s = Math.max(0, Math.floor(s))
         const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60
@@ -77,6 +99,8 @@ ApplicationWindow {
     Shortcut { sequence: "2"; onActivated: setStatusByKey("learning") }
     Shortcut { sequence: "3"; onActivated: setStatusByKey("unknown") }
     Shortcut { sequence: "4"; onActivated: setStatusByKey("ignored") }
+    Shortcut { sequence: "S"; onActivated: toggleStats() }
+    Shortcut { sequence: "N"; onActivated: nextOneUnknown() }
     Shortcut { sequence: "Space"; onActivated: player.togglePause() }
     Shortcut { sequence: "Left"; onActivated: player.seek(-5) }
     Shortcut { sequence: "Right"; onActivated: player.seek(5) }
@@ -129,6 +153,65 @@ ApplicationWindow {
                 styleColor: "black"
                 font.pixelSize: Math.max(24, parent.height * 0.06)
                 font.family: backend.subtitleScript === "traditional" ? "Noto Sans CJK TC" : "Noto Sans CJK SC"
+            }
+
+            // % known badge; click (or S) for the full panel
+            Rectangle {
+                visible: !statsPanel.visible && (backend.videoStats.hasChinese === true || backend.videoStatsMessage !== "")
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 12
+                width: badgeColumn.implicitWidth + 20
+                height: badgeColumn.implicitHeight + 12
+                radius: 8
+                color: "#b0000000"
+
+                Column {
+                    id: badgeColumn
+                    anchors.centerIn: parent
+                    Label {
+                        text: backend.videoStats.hasChinese
+                              ? Math.round(100 * backend.videoStats.coverage) + "% conhecido"
+                              : backend.videoStatsMessage
+                        font.bold: backend.videoStats.hasChinese === true
+                        color: "white"
+                    }
+                    Label {
+                        visible: backend.videoStats.hasChinese === true
+                        text: (backend.videoStats.oneUnknownLines || []).length + " frases i+1"
+                        font.pixelSize: 12
+                        color: "white"
+                        opacity: 0.8
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: statsPanel.visible = true
+                }
+            }
+
+            VideoStatsPanel {
+                id: statsPanel
+                visible: false
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.right: parent.right
+                stats: backend.videoStats
+                message: backend.videoStatsMessage
+                script: backend.subtitleScript
+                statusColors: playerWindow.statusColors
+                onSeekRequested: seconds => player.seekTo(seconds)
+                onNextOneUnknownRequested: playerWindow.nextOneUnknown()
+
+                ToolButton {
+                    anchors.top: parent.top
+                    anchors.right: parent.right
+                    anchors.margins: -8
+                    text: "✕"
+                    Accessible.name: "Fechar estatísticas"
+                    onClicked: statsPanel.visible = false
+                }
             }
         }
 

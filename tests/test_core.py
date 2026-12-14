@@ -175,4 +175,42 @@ assert [(t["text"], t["word"]) for t in tokens] == [
     ("他", "他"), ("長", "长"), ("得", "得"), ("很", "很"), ("帥", "帅"), ("，", ""), ("OK", ""), ("？", "")], tokens
 assert "".join(t["text"] for t in tokens) == "他長得很帥，OK？"
 
+# whole-subtitle statistics
+from ankiminer import video_stats
+
+with tempfile.TemporaryDirectory() as d:
+    ass = Path(d) / "x.ass"
+    ass.write_text("""[Script Info]
+ScriptType: v4.00+
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\b1}你好{\\b0}
+Dialogue: 1,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\b1}你好{\\b0}
+Comment: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,注释
+Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,我們學習
+""", encoding="utf-8")
+    lines = video_stats.load_lines("", {"external": True, "externalFilename": str(ass)})
+    assert lines == [(1.0, "我們學習"), (3.0, "你好")], lines  # sorted, tags stripped, layer copy and comment dropped
+    gbk = Path(d) / "x.srt"
+    gbk.write_bytes("1\n00:00:01,000 --> 00:00:02,000\n你以为我会上当吗\n".encode("gb18030"))
+    assert video_stats.load_lines("", {"external": True, "externalFilename": str(gbk)}) == [(1.0, "你以为我会上当吗")]
+    big5 = Path(d) / "y.srt"
+    big5.write_bytes("1\n00:00:01,000 --> 00:00:02,000\n你以為我會上當嗎\n".encode("big5"))
+    assert video_stats.load_lines("", {"external": True, "externalFilename": str(big5)}) == [(1.0, "你以為我會上當嗎")]
+try:
+    video_stats.load_lines("x.mkv", {"external": False, "ffIndex": 3, "codec": "hdmv_pgs_subtitle"})
+    raise AssertionError("bitmap subtitle accepted")
+except video_stats.SubtitleError:
+    pass
+
+seg = [(1.0, ["我", "喜欢", "你"]), (4.0, ["我", "讨厌", "他"]), (6.0, ["啊"]), (8.0, [])]
+status = {"我": "known", "喜欢": "known", "你": "known", "讨厌": "unknown", "他": "learning", "啊": "ignored"}.get
+st = video_stats.compute(seg, status)
+assert st["coverage"] == 5 / 7  # 我 x2, 喜欢, 你, 啊 understood out of 7 occurrences
+assert (st["uniqueWords"], st["uniqueKnown"], st["uniqueLearning"], st["uniqueUnknown"]) == (6, 4, 1, 1)
+assert (st["lines"], st["comprehensibleLines"], st["oneUnknownLines"]) == (3, 2, [4.0])
+assert st["topUnknown"] == [{"word": "讨厌", "count": 1, "firstAt": 4.0}]
+assert video_stats.compute([(1.0, [])], status) == {"hasChinese": False}
+
 print("ok")

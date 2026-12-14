@@ -6,7 +6,7 @@ import opencc
 from PySide6.QtCore import Property, QByteArray, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
-from . import anki, chinese, config, db, dictionary
+from . import anki, chinese, config, db, dictionary, video_stats
 
 # s2t only swaps characters; the regional variants (s2twp...) would also swap vocabulary
 _SCRIPT_CONVERTERS = {"simplified": opencc.OpenCC("t2s"), "traditional": opencc.OpenCC("s2t")}
@@ -23,6 +23,7 @@ class Backend(QObject):
     wordStatusChanged = Signal()
     dictionaryChanged = Signal()
     dictionariesChanged = Signal()
+    videoStatsChanged = Signal()
     noteTypesChanged = Signal()
     fieldsReady = Signal(str, list)  # note type, its field names
     _workerDone = Signal(object, object)  # (callback, result) from a worker thread, run on the UI thread
@@ -40,6 +41,10 @@ class Backend(QObject):
         self._dictionary_message = "Carregando dicionário…"
         self._importing = False
         self._dictionaries = dictionary.list_dictionaries(self._db)
+        self._video_segmented = None  # [(start, words)] of the subtitle track being watched
+        self._video_stats: dict = {}
+        self._video_stats_message = ""
+        self._analysis_id = 0  # ignore results of an analysis superseded by a newer track
         self._status_revision = 0
         self._load_word_status()
 
@@ -209,6 +214,10 @@ class Backend(QObject):
 
     def _refresh_dictionaries(self):
         self._dictionaries = dictionary.list_dictionaries(self._db)
+        self._video_segmented = None  # [(start, words)] of the subtitle track being watched
+        self._video_stats: dict = {}
+        self._video_stats_message = ""
+        self._analysis_id = 0  # ignore results of an analysis superseded by a newer track
         self.dictionariesChanged.emit()
 
     dictionaryReady = Property(bool, lambda self: self._dictionary_ready, notify=dictionaryChanged)
@@ -258,6 +267,8 @@ class Backend(QObject):
     def _bump_status(self):
         self._status_revision += 1
         self.wordStatusChanged.emit()
+        if self._video_segmented is not None:
+            self._recompute_video_stats()
 
     def _status(self, word: str) -> str:
         if not word:
@@ -296,6 +307,46 @@ class Backend(QObject):
         if not self._dictionary_ready:
             return []
         return dictionary.words_around(self._db, [sentence, displayed], start, end)
+
+    # --- Video statistics ---------------------------------------------------
+    @Slot(QUrl, "QVariantMap")
+    def analyzeSubtitles(self, video: QUrl, track: dict):
+        self._analysis_id += 1
+        analysis_id = self._analysis_id
+        self._video_segmented, self._video_stats = None, {}
+        if not track:
+            self._set_video_stats_message("Sem legenda para analisar.")
+            return
+        self._set_video_stats_message("Analisando a legenda…")
+        path = video.toLocalFile() if video.isLocalFile() else video.toString()
+
+        def work():
+            lines = video_stats.load_lines(path, track)
+            chinese.initialize()  # no-op once loaded
+            return video_stats.segment(lines, opencc.OpenCC("t2s").convert)  # own converter: other thread
+
+        def done(result):
+            if analysis_id != self._analysis_id:
+                return
+            if isinstance(result, Exception):
+                self._set_video_stats_message(f"Não consegui ler a legenda: {result}")
+                return
+            self._video_segmented = result
+            self._recompute_video_stats()
+
+        self._in_background(work, done)
+
+    def _recompute_video_stats(self):
+        self._video_stats = video_stats.compute(self._video_segmented, self._status)
+        has_chinese = self._video_stats["hasChinese"]
+        self._set_video_stats_message("" if has_chinese else "Esta legenda não tem texto em chinês.")
+
+    def _set_video_stats_message(self, message: str):
+        self._video_stats_message = message
+        self.videoStatsChanged.emit()
+
+    videoStats = Property("QVariantMap", lambda self: self._video_stats, notify=videoStatsChanged)
+    videoStatsMessage = Property(str, lambda self: self._video_stats_message, notify=videoStatsChanged)
 
     # --- Player -----------------------------------------------------------
     @Slot(str, str, result=str)
