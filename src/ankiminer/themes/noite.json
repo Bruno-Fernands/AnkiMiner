@@ -1,0 +1,13 @@
+{
+  "name": "Noite",
+  "order": 3,
+  "dark": true,
+  "colors": {
+    "bg": "#0c1220", "side": "#0a0f1b", "surface": "#121a2c", "surface2": "#1a2439", "line": "#1f2a41",
+    "ink": "#e8edf7", "muted": "#8a96b0", "faint": "#56627c",
+    "accent": "#5cc8ff", "accentInk": "#04121c",
+    "unknown": "#ff7a7a", "learning": "#ffd166", "known": "#e8edf7"
+  },
+  "radius": 16,
+  "fonts": { "ui": "Inter Variable", "han": "Noto Sans CJK SC", "heading": "Inter Variable", "headingWeight": 700 }
+}

@@ -5,15 +5,26 @@ from pathlib import Path
 CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "ankiminer" / "config.json"
 DEFAULTS = {
     "anki_url": "http://127.0.0.1:8765",
-    "anki_query": "",  # Anki search, e.g. deck:Chinese
-    "anki_word_fields": ["Expression", "Simplified", "wordDictionaryForm", "Word", "Hanzi"],  # first one with hanzi wins
+    "anki_note_fields": [],  # [{"note_type": "HSK", "field": "Simplified"}]: where the words live in Anki
     "known_interval_days": 21,
+    "subtitle_script": "original",  # original | simplified | traditional
+    "show_pinyin": False,  # pinyin line above the subtitle
+    "theme": "grafite",  # a file name from themes/ or the user's theme folder
+    # field_items: {Anki field: cards.ITEMS item}; voice: edge-tts voice of the word audio
+    "card": {"note_type": "", "deck": "", "field_items": {}, "voice": "zh-CN-XiaoxiaoNeural"},
+    # sync server account; the login token lives in the system keyring, not here
+    "account": {"server": "", "username": "", "active": False},
 }
 
 
 def load(path: Path = CONFIG_PATH) -> dict:
     try:
-        return DEFAULTS | json.loads(path.read_text())
+        saved = json.loads(path.read_text())
+        card = saved.get("card") or {}
+        if "fields" in card:  # older versions mapped item -> field
+            card["field_items"] = {f: item for item, f in card.pop("fields").items() if f}
+        card.setdefault("voice", DEFAULTS["card"]["voice"])
+        return {key: saved.get(key, default) for key, default in DEFAULTS.items()}  # drops keys no longer used
     except FileNotFoundError:
         return dict(DEFAULTS)
 

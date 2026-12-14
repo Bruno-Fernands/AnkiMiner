@@ -1,0 +1,13 @@
+{
+  "name": "Papel",
+  "order": 2,
+  "dark": false,
+  "colors": {
+    "bg": "#f3eee4", "side": "#ebe4d6", "surface": "#fbf8f2", "surface2": "#efe8db", "line": "#ddd3c1",
+    "ink": "#211c16", "muted": "#6f6558", "faint": "#a3988a",
+    "accent": "#2f5d4e", "accentInk": "#f8f4ec",
+    "unknown": "#c23b22", "learning": "#b8860b", "known": "#211c16"
+  },
+  "radius": 6,
+  "fonts": { "ui": "Inter Variable", "han": "Noto Serif CJK SC", "heading": "Noto Serif CJK SC", "headingWeight": 600 }
+}

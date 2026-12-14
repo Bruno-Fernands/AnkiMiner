@@ -1,8 +1,13 @@
 """Run with: uv run python tests/test_core.py"""
+import json
+import sqlite3
 import tempfile
+import zipfile
 from pathlib import Path
 
-from ankiminer import anki, config, db
+import opencc
+
+from ankiminer import anki, chinese, config, db, dictionary
 
 # AnkiConnect reply parsing
 assert anki.parse_version(b'{"result": 6, "error": null}') == 6
@@ -22,31 +27,388 @@ def card(fields, type_, ivl):
             "type": type_, "interval": ivl}
 
 cards = [
-    card({"Expression": "上当[shang4 dang4]"}, 2, 30),            # known
-    card({"Simplified": "", "Expression": "恋爱"}, 2, 5),           # learning (review, short ivl)
-    card({"Expression": "恋爱"}, 2, 40),                            # same word, other card -> known wins
-    card({"expression": "总分"}, 1, 0),                             # learning; field name case-insensitive
-    card({"Expression": "新词"}, 0, 0),                             # new
-    card({"Expression": "hello"}, 2, 100),                         # no hanzi -> skipped
+    (card({"Expression": "上当[shang4 dang4]"}, 2, 30), "Expression"),  # known
+    (card({"Simplified": "恋爱", "Expression": "x"}, 2, 5), "Simplified"),  # learning (review, short ivl)
+    (card({"Expression": "恋爱"}, 2, 40), "Expression"),  # same word in another note type -> known wins
+    (card({"Expression": "总分"}, 1, 0), "Expression"),  # learning
+    (card({"Expression": "新词"}, 0, 0), "Expression"),  # in the deck, never studied -> learning
+    (card({"Expression": "hello"}, 2, 100), "Expression"),  # no hanzi -> skipped
+    (card({"Front": "汉字"}, 2, 100), "Expression"),  # field renamed in Anki -> ignored, not counted
 ]
-words, skipped = anki.classify(cards, ["Simplified", "Expression"], 21)
-assert words == {"上当": ("known", 30), "恋爱": ("known", 40), "总分": ("learning", 0), "新词": ("new", 0)}, words
+words, skipped = anki.classify(cards, 21)
+assert words == {"上当": ("known", 30), "恋爱": ("known", 40), "总分": ("learning", 0), "新词": ("learning", 0)}, words
 assert skipped == 1
+
+# note type names are searched literally (Anki treats * and _ as wildcards)
+assert anki.note_type_query("Copy: Migaku Chinese Simplified") == 'note:"Copy: Migaku Chinese Simplified"'
+assert anki.note_type_query('a"b*c_d') == 'note:"a\\"b\\*c\\_d"'
 
 # config: defaults when missing, roundtrip, new defaults merged into old files
 with tempfile.TemporaryDirectory() as d:
     p = Path(d) / "sub" / "config.json"
     assert config.load(p) == config.DEFAULTS
-    config.save({"anki_url": "http://x:1"}, p)
+    config.save({"anki_url": "http://x:1", "old_key": 1}, p)
     assert config.load(p)["anki_url"] == "http://x:1"
+    assert "old_key" not in config.load(p)
+    config.save({"card": {"note_type": "M", "deck": "D", "fields": {"word": "Front", "picture": ""}}}, p)
+    assert config.load(p)["card"] == {"note_type": "M", "deck": "D", "field_items": {"Front": "word"},
+                                      "voice": "zh-CN-XiaoxiaoNeural"}
 
-# db: empty stats, then sums
+# db: empty stats, then sums; manual statuses win over Anki
 con = db.connect(Path(":memory:"))
-assert db.stats(con) == {"hours_watched": 0, "cards_made": 0, "known": 0, "learning": 0, "new": 0}
-con.execute("INSERT INTO watch_sessions (started_at, seconds) VALUES ('t', 5400)")
+assert db.stats(con) == {"hours_watched": 0, "cards_made": 0, "known": 0, "learning": 0, "ignored": 0}
+db.add_watch_session(con, "2026-12-14T10:00:00", 5400)
 con.execute("INSERT INTO cards (created_at, word) VALUES ('t', '学习')")
 db.replace_anki_words(con, words)
 db.replace_anki_words(con, words)  # re-sync replaces, doesn't duplicate
-assert db.stats(con) == {"hours_watched": 1.5, "cards_made": 1, "known": 2, "learning": 1, "new": 1}
+assert db.stats(con) == {"hours_watched": 1.5, "cards_made": 1, "known": 2, "learning": 2, "ignored": 0}
+db.set_override(con, "啊", "ignored")
+db.set_override(con, "你", "known")
+db.set_override(con, "总分", "unknown")  # Anki says learning, user says unknown
+db.set_override(con, "你", "known")  # idempotent
+assert db.word_overrides(con) == {"啊": "ignored", "你": "known", "总分": "unknown"}
+assert db.stats(con) == {"hours_watched": 1.5, "cards_made": 1, "known": 3, "learning": 1, "ignored": 1}
+try:
+    db.set_override(con, "x", "new")
+    raise AssertionError("invalid status accepted")
+except ValueError:
+    pass
+
+# db migration from the previous schema: ignored_words table and 'new' Anki status
+with tempfile.TemporaryDirectory() as d:
+    old = sqlite3.connect(Path(d) / "old.db")
+    old.executescript("""
+        CREATE TABLE anki_words (word TEXT PRIMARY KEY,
+            status TEXT NOT NULL CHECK (status IN ('known', 'learning', 'new')), interval INTEGER NOT NULL);
+        INSERT INTO anki_words VALUES ('新词', 'new', 0), ('上当', 'known', 30);
+        CREATE TABLE ignored_words (word TEXT PRIMARY KEY);
+        INSERT INTO ignored_words VALUES ('啊');
+    """)
+    old.commit()
+    old.close()
+    migrated = db.connect(Path(d) / "old.db")
+    assert db.word_overrides(migrated) == {"啊": "ignored"}
+    assert db.anki_word_status(migrated) == {"新词": "learning", "上当": "known"}
+    db.connect(Path(d) / "old.db")  # running the migration twice is harmless
+
+# pinyin tone marks
+assert dictionary.pinyin_marks("shang4 dang4") == "shàng dàng"
+assert dictionary.pinyin_marks("nu:3 hai2 zi5") == "nǚ hái zi"
+assert dictionary.pinyin_marks("gou3 xiu1 dui4 liu2") == "gǒu xiū duì liú"
+assert dictionary.pinyin_marks("Bei3 jing1") == "Běi jīng"
+assert dictionary.pinyin_marks("r5 m2") == "r m2"  # no vowel: left as is
+
+# CC-CEDICT parsing and lookups
+con = db.connect(Path(":memory:"))
+dictionary.import_cedict(con, [
+    "# comment",
+    "上當 上当 [shang4 dang4] /taken in (by sb's deceit)/to be fooled/",
+    "帥 帅 [Shuai4] /surname Shuai/",
+    "帥 帅 [shuai4] /handsome/",
+    "會 会 [hui4] /can/",
+    "上 上 [shang4] /on/",
+    "綠 绿 [lu:4] /green/see 綠帽子|绿帽子[lu:4 mao4 zi5]/",
+])
+assert dictionary.has_cedict(con)
+cedict = dictionary.lookup(con, ["上当"])["dictionaries"]
+assert cedict == [{"dictionary": "CC-CEDICT", "entries": [{"term": "上当", "reading": "shàng dàng", "alt": "上當",
+                   "definitions": ["taken in (by sb's deceit)", "to be fooled"]}]}], cedict
+assert dictionary.lookup(con, ["上當"])["dictionaries"][0]["entries"][0]["alt"] == "上当"  # traditional works too
+assert dictionary.lookup(con, ["上当", "上當"])["dictionaries"][0]["entries"].__len__() == 1  # shown once
+assert [e["reading"] for e in dictionary.lookup(con, ["帅"])["dictionaries"][0]["entries"]] == ["shuài", "Shuài"]
+assert dictionary.lookup(con, ["绿"])["dictionaries"][0]["entries"][0]["definitions"][1] == "see 綠帽子|绿帽子[lǜ mào zi]"
+assert dictionary.lookup(con, ["nothing"]) == {"frequencies": [], "dictionaries": []}
+around = dictionary.words_around(con, ["我会上当吗", "我會上當嗎"], 1, 3)  # jieba's wrong token 会上
+assert [w["word"] for w in around] == ["上当", "会", "上"], around
+assert around[0] == {"word": "上当", "start": 2, "end": 4}
+
+# Yomitan import: definitions (plain and structured), frequencies in every shape, junk files skipped
+with tempfile.TemporaryDirectory() as d:
+    path = Path(d) / "dict.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("index.json", json.dumps({"title": "Teste", "format": 3}))
+        z.writestr("term_bank_1.json", json.dumps([
+            ["上当", "shàngdàng", "", "", 0, ["动。受骗吃亏。"], 1, ""],
+            ["帅", "shuài", "", "", 0, [{"type": "structured-content", "content": [
+                {"tag": "div", "content": "【帥・帅】"},
+                {"tag": "ul", "content": [{"tag": "li", "content": "handsome"}, {"tag": "li", "content": [
+                    "cool ", {"tag": "span", "content": "(coll.)"}]}, {"tag": "img", "path": "x.png"}]}]}], 2, ""],
+            ["空", "kōng", "", "", 0, [{"type": "image", "path": "x.png"}], 3, ""],  # nothing to show -> skipped
+        ]))
+        z.writestr("term_meta_bank_1.json", json.dumps([
+            ["上当", "freq", 9397],
+            ["上当", "freq", 12000],  # second reading: the best rank is shown
+            ["帅", "freq", {"value": 500, "displayValue": "500㋕"}],
+            ["会", "freq", {"reading": "huì", "frequency": {"value": 20}}],
+            ["上", "pitch", {"reading": "x", "pitches": []}],  # not a frequency
+        ]))
+        z.writestr("__MACOSX/._term_bank_1.json", "garbage")
+    result = dictionary.import_yomitan(con, path)
+    assert result["title"] == "Teste" and result["terms"] == 2 and result["frequencies"] == 4, result
+    info = dictionary.lookup(con, ["帅"])
+    assert info["frequencies"] == [{"dictionary": "Teste", "display": "500㋕"}]
+    assert info["dictionaries"][1]["entries"][0]["definitions"] == ["handsome", "cool (coll.)"], info
+    assert dictionary.lookup(con, ["上当"])["frequencies"] == [{"dictionary": "Teste", "display": "9397"}]
+    assert dictionary.lookup(con, ["会"])["frequencies"] == [{"dictionary": "Teste", "display": "20"}]
+
+    bad = Path(d) / "bad.zip"
+    with zipfile.ZipFile(bad, "w") as z:
+        z.writestr("readme.txt", "hi")
+    try:
+        dictionary.import_yomitan(con, bad)
+        raise AssertionError("bad zip accepted")
+    except dictionary.DictionaryError:
+        pass
+
+# disabling hides a dictionary everywhere; the built-in one can't be removed
+cedict_id, teste_id = [x["id"] for x in dictionary.list_dictionaries(con)]
+dictionary.set_enabled(con, teste_id, False)
+assert dictionary.lookup(con, ["帅"])["frequencies"] == []
+assert [g["dictionary"] for g in dictionary.lookup(con, ["帅"])["dictionaries"]] == ["CC-CEDICT"]
+dictionary.remove(con, cedict_id)
+dictionary.remove(con, teste_id)
+assert [x["title"] for x in dictionary.list_dictionaries(con)] == ["CC-CEDICT"]
+assert con.execute("SELECT COUNT(*) FROM dict_frequencies").fetchone()[0] == 0
+
+# segmentation works on simplified text but returns the displayed (traditional) characters
+chinese.initialize()
+sentence, tokens = chinese.tokenize("他長得很帥，OK？", opencc.OpenCC("t2s").convert)
+assert sentence == "他长得很帅，OK？"
+assert [(t["text"], t["word"]) for t in tokens] == [
+    ("他", "他"), ("長", "长"), ("得", "得"), ("很", "很"), ("帥", "帅"), ("，", ""), ("OK", ""), ("？", "")], tokens
+assert "".join(t["text"] for t in tokens) == "他長得很帥，OK？"
+
+# whole-subtitle statistics
+from ankiminer import video_stats
+
+with tempfile.TemporaryDirectory() as d:
+    ass = Path(d) / "x.ass"
+    ass.write_text("""[Script Info]
+ScriptType: v4.00+
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\b1}你好{\\b0}
+Dialogue: 1,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\b1}你好{\\b0}
+Comment: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,注释
+Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,我們學習
+""", encoding="utf-8")
+    lines = video_stats.load_lines("", {"external": True, "externalFilename": str(ass)})
+    assert lines == [(1.0, "我們學習"), (3.0, "你好")], lines  # sorted, tags stripped, layer copy and comment dropped
+    gbk = Path(d) / "x.srt"
+    gbk.write_bytes("1\n00:00:01,000 --> 00:00:02,000\n你以为我会上当吗\n".encode("gb18030"))
+    assert video_stats.load_lines("", {"external": True, "externalFilename": str(gbk)}) == [(1.0, "你以为我会上当吗")]
+    big5 = Path(d) / "y.srt"
+    big5.write_bytes("1\n00:00:01,000 --> 00:00:02,000\n你以為我會上當嗎\n".encode("big5"))
+    assert video_stats.load_lines("", {"external": True, "externalFilename": str(big5)}) == [(1.0, "你以為我會上當嗎")]
+try:
+    video_stats.load_lines("x.mkv", {"external": False, "ffIndex": 3, "codec": "hdmv_pgs_subtitle"})
+    raise AssertionError("bitmap subtitle accepted")
+except video_stats.SubtitleError:
+    pass
+
+seg = [(1.0, ["我", "喜欢", "你"]), (4.0, ["我", "讨厌", "他"]), (6.0, ["啊"]), (8.0, [])]
+status = {"我": "known", "喜欢": "known", "你": "known", "讨厌": "unknown", "他": "learning", "啊": "ignored"}.get
+st = video_stats.compute(seg, status)
+assert st["coverage"] == 5 / 7  # 我 x2, 喜欢, 你, 啊 understood out of 7 occurrences
+assert (st["uniqueWords"], st["uniqueKnown"], st["uniqueLearning"], st["uniqueUnknown"]) == (6, 4, 1, 1)
+assert (st["lines"], st["comprehensibleLines"], st["oneUnknownLines"]) == (3, 2, [4.0])
+assert st["topUnknown"] == [{"word": "讨厌", "count": 1, "firstAt": 4.0}]
+assert video_stats.compute([(1.0, [])], status) == {"hasChinese": False}
+
+# --- cards
+import base64
+import subprocess
+
+from ankiminer import cards
+
+assert cards.sentence_html("你<说>得对", 1, 4) == "你<b>&lt;说&gt;</b>得对"
+html_def = cards.definition_html([
+    {"dictionary": "CC-CEDICT", "entries": [{"reading": "duì", "alt": "對", "definitions": ["right", "a&b"]}]},
+    {"dictionary": "HSK", "entries": [{"reading": "", "alt": "", "definitions": ["x"]}]}])
+assert html_def.count("<li>") == 2 and "a&amp;b" in html_def and "<b>duì</b>" in html_def and "對" in html_def
+assert "<li>b</li>" in cards.definition_html([{"dictionary": "X", "entries": [{"reading": "", "definitions": ["①a", "② b"]}]}])
+assert "CC-CEDICT" in html_def and "<div>x</div>" in html_def and cards.definition_html([]) == ""
+settings = {"note_type": "Mining", "deck": "Chinês",
+            "field_items": {"Word": "word", "Audio": "sentence_audio", "Audio2": "sentence_audio", "Py": "sentence_pinyin"}}
+settings["field_items"]["WordAudio"] = "word_audio"
+note = cards.build_note(settings, {"word": "说得对", "sentence_pinyin": "shuōdeduì"},
+                        {"sentence_audio": b"mp3", "word_audio": b"w", "picture": b"img"}, "n1")
+assert note["fields"] == {"Word": "说得对", "Py": "shuōdeduì"} and note["deckName"] == "Chinês" and note["modelName"] == "Mining"
+assert note["audio"] == [{"data": base64.b64encode(b"mp3").decode(), "filename": "n1.mp3", "fields": ["Audio", "Audio2"]},
+                         {"data": base64.b64encode(b"w").decode(), "filename": "n1_word.mp3", "fields": ["WordAudio"]}]
+assert "picture" not in note  # not mapped
+assert cards.media_name("说/得 对").startswith("ankiminer_说得对_")
+
+with tempfile.TemporaryDirectory() as d:  # real ffmpeg on a generated 3 s clip
+    video = str(Path(d) / "v.mp4")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=1280x720:duration=3",
+                    "-f", "lavfi", "-i", "sine=duration=3", "-shortest", video], check=True)
+    assert cards.sentence_audio(video, 1.0, 2.0)[:3] in (b"ID3", b"\xff\xfb", b"\xff\xf3")
+    img = cards.screenshot(video, 1.5)
+    assert img[:4] == b"RIFF" and img[8:12] == b"WEBP"
+    try:
+        cards.screenshot(str(Path(d) / "missing.mp4"), 0)
+        raise AssertionError("missing video must fail")
+    except cards.CardError:
+        pass
+
+readings = {"觉得": "jué de", "事情": "shì qing"}.get
+toks = chinese.tokenize("我觉得，这件事情说得对", opencc.OpenCC("t2s").convert)[1]
+assert chinese.sentence_pinyin(toks, readings) == "wǒ juéde， zhèjiàn shìqing shuōdeduì", chinese.sentence_pinyin(toks, readings)
+assert chinese.pinyin("得", readings) == "de" and chinese.pinyin("说", readings) == "shuō"
+
+from ankiminer import youtube
+
+info = {"subtitles": {
+    "zh-Hans": [{"ext": "json3", "url": "j"}, {"ext": "vtt", "url": "v"}, {"ext": "srt", "url": "s"}],
+    "zh-TW": [{"ext": "vtt", "url": "tw"}],
+    "zh-Hant-x": [{"ext": "ttml", "url": "t"}],  # no usable format
+    "en": [{"ext": "srt", "url": "e"}]},
+    "automatic_captions": {"zh-Hans": [{"ext": "srt", "url": "auto"}]}}
+assert youtube.chinese_subtitles(info) == [("zh-Hans", "s", "srt"), ("zh-TW", "tw", "vtt")]
+assert youtube.chinese_subtitles({}) == []
+
+# --- themes
+from ankiminer import themes
+
+with tempfile.TemporaryDirectory() as d:
+    user = Path(d)
+    builtin = themes.load_all(user)
+    assert list(builtin)[:3] == ["grafite", "papel", "noite"] and builtin["papel"]["dark"] is False
+    good = json.loads((themes.BUILTIN_DIR / "noite.json").read_text())
+    good["name"], good["order"] = "Meu tema", 5
+    (user / "meu.json").write_text(json.dumps(good))
+    (user / "quebrado.json").write_text('{"colors": {"bg": "#000"}}')  # missing colours: skipped
+    (user / "lixo.json").write_text("not json")
+    loaded = themes.load_all(user)
+    assert "meu" in loaded and "quebrado" not in loaded and "lixo" not in loaded
+    assert list(loaded).index("meu") == 3 and loaded["meu"]["fonts"]["han"] == "Noto Sans CJK SC"
+
+# --- library and activity
+from datetime import date
+
+con = db.connect(Path(":memory:"))
+db.open_media(con, "/v/a.mkv", "file", "a", "2026-12-01T10:00:00")
+db.open_media(con, "https://youtu.be/x", "youtube", "X", "2026-12-02T10:00:00")
+db.update_media(con, "/v/a.mkv", position=12.5, duration=100.0, segments=[[1.0, ["你好"]]], bogus=1)
+db.open_media(con, "/v/a.mkv", "file", "a2", "2026-12-03T10:00:00")  # reopening keeps progress, moves to the top
+media = db.list_media(con)
+assert [m["key"] for m in media] == ["/v/a.mkv", "https://youtu.be/x"]
+assert media[0]["title"] == "a2" and media[0]["position"] == 12.5 and media[0]["segments"] == [[1.0, ["你好"]]]
+assert media[1]["segments"] is None
+db.remove_media(con, "https://youtu.be/x")
+assert len(db.list_media(con)) == 1
+
+db.add_watch_session(con, "2026-12-13T20:00:00", 600)
+db.add_watch_session(con, "2026-12-13T21:00:00", 300)
+db.add_watch_session(con, "2026-11-01T21:00:00", 999)  # before the window
+db.add_card(con, "2026-12-14T09:00:00", "你好", 1)
+days = db.activity(con, date(2026, 12, 14), 3)
+assert days == [{"date": "2026-12-12", "seconds": 0.0, "cards": 0}, {"date": "2026-12-13", "seconds": 900, "cards": 0},
+                {"date": "2026-12-14", "seconds": 0.0, "cards": 1}], days
+
+# account sync: two computers through an in-memory server with the real server's rules
+from datetime import UTC, datetime as _dt
+
+from ankiminer import cloud
+
+
+class FakeServer:
+    def __init__(self):
+        self.records, self.seq = {}, 0
+
+    def push(self, changes):
+        for c in changes:
+            key = (c["collection"], c["key"])
+            old = self.records.get(key)
+            if old is None or _dt.fromisoformat(old["updated_at"]) < _dt.fromisoformat(c["updated_at"]):
+                self.seq += 1
+                self.records[key] = {**c, "seq": self.seq}
+        return {"accepted": 0, "seq": self.seq}
+
+    def pull(self, since):
+        rows = sorted((r for r in self.records.values() if r["seq"] > since), key=lambda r: r["seq"])[:2]  # small pages
+        return {"changes": rows, "next": rows[-1]["seq"] if rows else since,
+                "more": any(r["seq"] > (rows[-1]["seq"] if rows else since) for r in self.records.values()),
+                "server_seq": self.seq}
+
+
+server = FakeServer()
+pc_a, pc_b = db.connect(Path(":memory:")), db.connect(Path(":memory:"))
+cfg_a, cfg_b = config.load(Path("/nonexistent")), config.load(Path("/nonexistent"))
+cfg_a = {**cfg_a, "theme": "papel"}
+
+db.set_override(pc_a, "觉得", "known")
+db.add_card(pc_a, "2026-12-14T21:03:00", "觉得", 42)
+db.add_watch_session(pc_a, "2026-12-14T20:00:00", 600)
+db.open_media(pc_a, "/videos/long.mp4", "file", "long", "2026-12-14T20:00:00")
+db.update_media(pc_a, "/videos/long.mp4", position=22.5, duration=62, thumbnail="/x.jpg")
+db.set_override(pc_b, "觉得", "unknown")  # an old mark on B, made before B had an account
+db.set_override(pc_b, "太", "learning")
+
+for con in (pc_a, pc_b):
+    con.execute("DELETE FROM sync_pending")  # as if made before the account existed
+    con.commit()
+cloud.start_over(pc_a)  # A logs in first
+assert cloud.sync(pc_a, server, cfg_a) == set()  # nothing on the server yet
+assert len(server.records) == 4 + len(cloud.SYNCED_SETTINGS)
+cloud.start_over(pc_b)  # then B
+touched = cloud.sync(pc_b, server, cfg_b)
+assert touched == {"word_status", "card", "watch_session", "media", "setting"}, touched
+assert db.word_overrides(pc_b) == {"觉得": "known", "太": "learning"}  # server's copy beat B's unsent old mark
+assert pc_b.execute("SELECT created_at, word, anki_note_id FROM cards").fetchall() == [("2026-12-14T21:03:00", "觉得", 42)]
+assert pc_b.execute("SELECT started_at, seconds FROM watch_sessions").fetchall() == [("2026-12-14T20:00:00", 600)]
+assert pc_b.execute("SELECT position, thumbnail FROM media").fetchall() == [(22.5, "")]  # thumbnails stay local
+assert cfg_b["theme"] == "papel"
+assert cloud.pending_count(pc_b) == 0
+cloud.sync(pc_a, server, cfg_a)
+assert db.word_overrides(pc_a) == {"觉得": "known", "太": "learning"}
+
+# newest edit wins, whoever syncs last; deletions travel
+db.set_override(pc_a, "你", "unknown")
+db.set_override(pc_b, "你", "known")  # later
+db.clear_override(pc_b, "太")
+cloud.sync(pc_b, server, cfg_b)
+cloud.sync(pc_a, server, cfg_a)
+assert db.word_overrides(pc_a) == {"觉得": "known", "你": "known"}, db.word_overrides(pc_a)
+cloud.sync(pc_b, server, cfg_b)
+assert db.word_overrides(pc_b) == {"觉得": "known", "你": "known"}
+
+# a newer unsent local edit is not overwritten by a pull
+db.set_override(pc_a, "觉得", "ignored")
+cloud.apply(pc_a, cfg_a, [{"collection": "word_status", "key": "觉得", "updated_at": "2000-01-01T00:00:00+00:00",
+                          "deleted": False, "data": {"status": "learning"}}])
+assert db.word_overrides(pc_a)["觉得"] == "ignored"
+
+# a server restored from an older backup gets everything again
+server_seq = server.seq
+cloud.sync(pc_a, server, cfg_a)
+server.records.clear()
+server.seq = 0
+cloud.sync(pc_a, server, cfg_a)  # notices since > server_seq and queues everything
+cloud.sync(pc_a, server, cfg_a)
+assert ("word_status", "觉得") in server.records and server_seq > 0
+
+# times: local naive <-> UTC
+assert cloud._local(cloud._utc("2026-12-14T21:03:00")) == "2026-12-14T21:03:00"
+for bad in ("http://example.com", "ftp://x", "example.com"):
+    try:
+        cloud.check_server(bad)
+        raise AssertionError(bad)
+    except cloud.CloudError:
+        pass
+assert cloud.check_server(" https://ankiminer.example.com/ ") == "https://ankiminer.example.com"
+assert cloud.check_server("http://localhost:8100") == "http://localhost:8100"
+
+# the uid migration: an old database gets ids on its existing rows
+with tempfile.TemporaryDirectory() as tmp:
+    old = sqlite3.connect(Path(tmp) / "old.db")
+    old.executescript("CREATE TABLE cards (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, word TEXT NOT NULL, "
+                      "anki_note_id INTEGER); INSERT INTO cards (created_at, word) VALUES ('2026-01-01T00:00:00', '好');")
+    old.commit()
+    old.close()
+    migrated = db.connect(Path(tmp) / "old.db")
+    assert len(migrated.execute("SELECT uid FROM cards").fetchone()[0]) == 32
 
 print("ok")

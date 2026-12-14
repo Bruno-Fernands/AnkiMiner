@@ -46,6 +46,16 @@ def fetch_cards(url: str, query: str, batch: int = 500) -> list[dict]:
     return cards
 
 
+def _search_term(key: str, name: str) -> str:
+    """Exact-name search term; * and _ are wildcards in Anki search, so escape them."""
+    escaped = re.sub(r'([\\"*_])', r"\\\1", name)
+    return f'{key}:"{escaped}"'
+
+
+def note_type_query(note_type: str) -> str:
+    return _search_term("note", note_type)
+
+
 def extract_word(value: str) -> str | None:
     """First run of hanzi in a field, after dropping pinyin annotations, sound tags and HTML."""
     text = _TAGS.sub("", _BRACKETS.sub("", _RT.sub("", value)))
@@ -53,38 +63,25 @@ def extract_word(value: str) -> str | None:
     return m.group() if m else None
 
 
-def card_word(card: dict, field_names: list[str]) -> str | None:
-    fields = {name.lower(): f["value"] for name, f in card["fields"].items()}
-    for name in field_names:
-        word = extract_word(fields.get(name.lower(), ""))
-        if word:
-            return word
-    return None
+def classify(cards: list[tuple[dict, str]], known_days: int) -> tuple[dict[str, tuple[str, int]], int]:
+    """cards: (card, field holding the word). Returns ({word: (status, best_interval)}, cards_without_word).
 
+    Cards whose note type lacks the field (renamed since it was configured) are skipped silently.
 
-def classify(cards: list[dict], field_names: list[str], known_days: int) -> tuple[dict[str, tuple[str, int]], int]:
-    """Returns ({word: (status, best_interval)}, cards_without_word).
-
-    A word is "known" if any of its review cards has interval >= known_days,
-    "learning" if any card was already studied, otherwise "new" (in Anki, never studied).
+    A word is "known" if any of its review cards has interval >= known_days, otherwise "learning"
+    (a card in the deck, even never studied, means you are learning it).
     """
-    best: dict[str, int] = {}  # word -> best review interval, -1 = only new cards
+    best: dict[str, int] = {}  # word -> best review interval (0 for new / learning cards)
     skipped = 0
-    for card in cards:
-        word = card_word(card, field_names)
+    for card, field in cards:
+        if field not in card["fields"]:
+            continue
+        word = extract_word(card["fields"][field]["value"])
         if word is None:
             skipped += 1
             continue
-        if card["type"] == REVIEW:
-            ivl = card["interval"]
-        elif card["type"] == 0:
-            ivl = -1
-        else:
-            ivl = 0  # learning / relearning
-        best[word] = max(best.get(word, -1), ivl)
+        ivl = card["interval"] if card["type"] == REVIEW else 0
+        best[word] = max(best.get(word, 0), ivl)
 
-    words = {}
-    for word, ivl in best.items():
-        status = "known" if ivl >= known_days else "learning" if ivl >= 0 else "new"
-        words[word] = (status, max(ivl, 0))
+    words = {w: ("known" if ivl >= known_days else "learning", ivl) for w, ivl in best.items()}
     return words, skipped

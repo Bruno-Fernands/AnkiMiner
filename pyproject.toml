@@ -7,7 +7,15 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "edge-tts>=7.4.2",
+    "jieba>=0.42.1",
+    "keyring>=25.7.0",
+    "mpv>=1.0.8",
+    "opencc>=1.4.2",
+    "pypinyin>=0.55.0",
     "pyside6>=6.12.1",
+    "pysubs2>=1.9.1",
+    "yt-dlp>=2026.12.12",
 ]
 
 [project.scripts]
