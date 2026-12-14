@@ -165,6 +165,18 @@ class MpvPlayer(QQuickFramebufferObject):
     def subSeekNext(self):
         self.mpv.command("sub-seek", 1)
 
+    @Slot(result="QVariantMap")
+    def clipInfo(self) -> dict:
+        """What a card needs from the moment on screen: subtitle timing, frame time, audio stream."""
+        audio = next((t for t in self.mpv.track_list or [] if t.get("type") == "audio" and t.get("selected")), {})
+        return {
+            "path": self.mpv.path or "",
+            "position": self._position,
+            "subStart": self.mpv.sub_start,  # None when no subtitle is shown
+            "subEnd": self.mpv.sub_end,
+            "audioIndex": audio.get("ff-index", -1),
+        }
+
     position = Property(float, lambda self: self._position, notify=positionChanged)
     duration = Property(float, lambda self: self._duration, notify=durationChanged)
     paused = Property(bool, lambda self: self._paused, notify=pausedChanged)

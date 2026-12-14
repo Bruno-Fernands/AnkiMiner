@@ -112,6 +112,16 @@ def set_override(con: sqlite3.Connection, word: str, status: str) -> None:
         con.execute("INSERT OR REPLACE INTO word_overrides (word, status) VALUES (?, ?)", (word, status))
 
 
+def clear_override(con: sqlite3.Connection, word: str) -> None:
+    with con:
+        con.execute("DELETE FROM word_overrides WHERE word = ?", (word,))
+
+
+def add_card(con: sqlite3.Connection, created_at: str, word: str, note_id: int) -> None:
+    with con:
+        con.execute("INSERT INTO cards (created_at, word, anki_note_id) VALUES (?, ?, ?)", (created_at, word, note_id))
+
+
 def add_watch_session(con: sqlite3.Connection, started_at: str, seconds: float) -> None:
     with con:
         con.execute("INSERT INTO watch_sessions (started_at, seconds) VALUES (?, ?)", (started_at, seconds))

@@ -213,4 +213,34 @@ assert (st["lines"], st["comprehensibleLines"], st["oneUnknownLines"]) == (3, 2,
 assert st["topUnknown"] == [{"word": "讨厌", "count": 1, "firstAt": 4.0}]
 assert video_stats.compute([(1.0, [])], status) == {"hasChinese": False}
 
+# --- cards
+import base64
+import subprocess
+
+from ankiminer import cards
+
+assert cards.sentence_html("你<说>得对", 1, 4) == "你<b>&lt;说&gt;</b>得对"
+assert cards.definition_html([{"reading": "duì", "definitions": ["right", "a&b"]},
+                              {"reading": "", "definitions": ["x"]}]) == "<b>duì</b> right; a&amp;b<br>x"
+settings = {"note_type": "Mining", "deck": "Chinês", "fields": {"word": "Word", "sentence_audio": "Audio",
+                                                              "picture": "", "bogus": "X"}}
+note = cards.build_note(settings, "说得对", "shuō", "def", "s", b"mp3", b"img", "n1")
+assert note["fields"] == {"Word": "说得对"} and note["deckName"] == "Chinês" and note["modelName"] == "Mining"
+assert note["audio"] == [{"data": base64.b64encode(b"mp3").decode(), "filename": "n1.mp3", "fields": ["Audio"]}]
+assert "picture" not in note  # not mapped
+assert cards.media_name("说/得 对").startswith("ankiminer_说得对_")
+
+with tempfile.TemporaryDirectory() as d:  # real ffmpeg on a generated 3 s clip
+    video = str(Path(d) / "v.mp4")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=1280x720:duration=3",
+                    "-f", "lavfi", "-i", "sine=duration=3", "-shortest", video], check=True)
+    assert cards.sentence_audio(video, 1.0, 2.0)[:3] in (b"ID3", b"\xff\xfb", b"\xff\xf3")
+    img = cards.screenshot(video, 1.5)
+    assert img[:4] == b"RIFF" and img[8:12] == b"WEBP"
+    try:
+        cards.screenshot(str(Path(d) / "missing.mp4"), 0)
+        raise AssertionError("missing video must fail")
+    except cards.CardError:
+        pass
+
 print("ok")

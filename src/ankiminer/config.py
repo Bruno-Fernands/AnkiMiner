@@ -8,6 +8,7 @@ DEFAULTS = {
     "anki_note_fields": [],  # [{"note_type": "HSK", "field": "Simplified"}]: where the words live in Anki
     "known_interval_days": 21,
     "subtitle_script": "original",  # original | simplified | traditional
+    "card": {"note_type": "", "deck": "", "fields": {}},  # fields: {cards.ITEMS item: Anki field name}
 }
 
 

@@ -157,13 +157,30 @@ ApplicationWindow {
             sourcesModel.clear()
             for (const src of backend.ankiNoteFields)
                 sourcesModel.append({ noteType: src.note_type, field: src.field })
+            const card = backend.cardSettings
+            cardNoteType = card.note_type
+            cardDeck = card.deck
+            cardFields = Object.assign({}, card.fields)
+            cardNoteFields = []
+            if (cardNoteType) backend.requestFields(cardNoteType)
             backend.loadNoteTypes()
+        }
+        property string cardNoteType
+        property string cardDeck
+        property var cardFields: ({})
+        property var cardNoteFields: []
+        Connections {
+            target: backend
+            function onFieldsReady(noteTypeName, fieldNames) {
+                if (noteTypeName === settingsDialog.cardNoteType) settingsDialog.cardNoteFields = fieldNames
+            }
         }
         onAccepted: {
             const sources = []
             for (let i = 0; i < sourcesModel.count; i++)
                 sources.push({ note_type: sourcesModel.get(i).noteType, field: sourcesModel.get(i).field })
-            backend.saveSettings(urlField.text, sources, daysField.value)
+            backend.saveSettings(urlField.text, sources, daysField.value,
+                                 { note_type: cardNoteType, deck: cardDeck, fields: cardFields })
         }
 
         footer: DialogButtonBox {
@@ -249,6 +266,67 @@ ApplicationWindow {
 
                 Label { text: "Conhecida a partir de quantos dias de intervalo"; Layout.topMargin: 8 }
                 SpinBox { id: daysField; from: 1; to: 3650; editable: true }
+
+                Label { text: "Cartas novas"; font.bold: true; Layout.topMargin: 16 }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    opacity: 0.7
+                    text: "Para onde vão as cartas criadas no player (tecla E) e o que vai em cada campo."
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    ComboBox {
+                        Layout.fillWidth: true
+                        model: backend.noteTypes
+                        currentIndex: backend.noteTypes.indexOf(settingsDialog.cardNoteType)
+                        displayText: currentIndex < 0 ? (settingsDialog.cardNoteType || "Tipo de nota") : currentText
+                        onActivated: {
+                            settingsDialog.cardNoteType = currentText
+                            settingsDialog.cardFields = {}
+                            settingsDialog.cardNoteFields = []
+                            backend.requestFields(currentText)
+                        }
+                    }
+                    ComboBox {
+                        Layout.fillWidth: true
+                        model: backend.decks
+                        currentIndex: backend.decks.indexOf(settingsDialog.cardDeck)
+                        displayText: currentIndex < 0 ? (settingsDialog.cardDeck || "Baralho") : currentText
+                        onActivated: settingsDialog.cardDeck = currentText
+                    }
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    visible: settingsDialog.cardNoteType !== ""
+                    columns: 2
+                    Repeater {
+                        model: [
+                            { item: "word", label: "Palavra" },
+                            { item: "reading", label: "Pinyin" },
+                            { item: "definition", label: "Definição" },
+                            { item: "sentence", label: "Frase" },
+                            { item: "sentence_audio", label: "Áudio da frase" },
+                            { item: "picture", label: "Imagem" }
+                        ]
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Label { text: modelData.label; Layout.preferredWidth: 110 }
+                            ComboBox {
+                                readonly property var options: ["—"].concat(settingsDialog.cardNoteFields)
+                                Layout.fillWidth: true
+                                model: options
+                                currentIndex: Math.max(0, options.indexOf(settingsDialog.cardFields[modelData.item] || "—"))
+                                onActivated: {
+                                    const f = Object.assign({}, settingsDialog.cardFields)
+                                    f[modelData.item] = currentIndex > 0 ? currentText : ""
+                                    settingsDialog.cardFields = f
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Label { text: "Dicionários"; font.bold: true; Layout.topMargin: 16 }
                 Label {

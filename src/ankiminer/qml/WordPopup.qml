@@ -10,6 +10,7 @@ Popup {
     required property var statusNames
     required property var statusColors
     required property Item anchorItem
+    signal exportRequested()
 
     property string displaySentence: ""  // as shown on screen (original / simplified / traditional)
     property string sentence: ""  // simplified, same offsets as displaySentence
@@ -74,6 +75,13 @@ Popup {
                     font.pixelSize: 40
                     font.family: popup.script === "traditional" ? "Noto Sans CJK TC" : "Noto Sans CJK SC"
                     Layout.fillWidth: true
+                }
+                Button {
+                    text: "Criar carta (E)"
+                    enabled: !backend.exportingCard
+                    highlighted: true
+                    font.pixelSize: 12
+                    onClicked: popup.exportRequested()
                 }
                 Label {
                     text: popup.statusNames[popup.info.status] || ""

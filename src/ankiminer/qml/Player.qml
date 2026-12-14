@@ -51,6 +51,16 @@ ApplicationWindow {
             backend.setWordStatus(subtitleText.parsed.tokens[parseInt(subtitleText.hoveredLink)].word, status)
     }
 
+    // E: card for the popup's word, or for the word under the mouse
+    function exportCard() {
+        if (wordPopup.opened)
+            backend.exportCard(wordPopup.word, wordPopup.displaySentence, wordPopup.start, wordPopup.end, player.clipInfo())
+        else if (subtitleText.hoveredLink !== "") {
+            const t = subtitleText.parsed.tokens[parseInt(subtitleText.hoveredLink)]
+            backend.exportCard(t.word, subtitleText.plain, t.start, t.end, player.clipInfo())
+        }
+    }
+
     // analyse the whole subtitle whenever another track gets selected
     property var selectedTrack: player.subtitleTracks.find(t => t.selected) || null
     property string analyzedTrackKey: "-"
@@ -99,6 +109,7 @@ ApplicationWindow {
     Shortcut { sequence: "2"; onActivated: setStatusByKey("learning") }
     Shortcut { sequence: "3"; onActivated: setStatusByKey("unknown") }
     Shortcut { sequence: "4"; onActivated: setStatusByKey("ignored") }
+    Shortcut { sequence: "E"; onActivated: exportCard() }
     Shortcut { sequence: "S"; onActivated: toggleStats() }
     Shortcut { sequence: "N"; onActivated: nextOneUnknown() }
     Shortcut { sequence: "Space"; onActivated: player.togglePause() }
@@ -298,8 +309,25 @@ ApplicationWindow {
         padding: 6
     }
 
+    // result of the last card export; stays a few seconds
+    Label {
+        id: exportToast
+        visible: text !== "" && (backend.exportingCard || hideTimer.running)
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 12
+        anchors.topMargin: 64  // under the % badge, clear of the word popup
+        text: backend.exportMessage
+        color: "white"
+        background: Rectangle { color: "#d0000000"; radius: 6 }
+        padding: 8
+        onTextChanged: hideTimer.restart()
+        Timer { id: hideTimer; interval: 4000 }
+    }
+
     WordPopup {
         id: wordPopup
+        onExportRequested: playerWindow.exportCard()
         script: backend.subtitleScript
         statusNames: playerWindow.statusNames
         statusColors: playerWindow.statusColors
