@@ -46,6 +46,36 @@ def fetch_cards(url: str, query: str, batch: int = 500) -> list[dict]:
     return cards
 
 
+def _search_term(key: str, name: str) -> str:
+    """Exact-name search term; * and _ are wildcards in Anki search, so escape them."""
+    escaped = re.sub(r'([\\"*_])', r"\\\1", name)
+    return f'{key}:"{escaped}"'
+
+
+def deck_query(deck: str) -> str:
+    return _search_term("deck", deck)  # includes subdecks, like Anki's browser
+
+
+def multi(url: str, calls: list[tuple[str, dict]]) -> list:
+    """Several actions in one request; each AnkiConnect round trip is slow."""
+    results = invoke(url, "multi", actions=[{"action": a, "params": p} for a, p in calls])
+    for r in results:
+        if isinstance(r, dict) and r.get("error"):
+            raise AnkiError(r["error"])
+    return [r["result"] if isinstance(r, dict) and "result" in r else r for r in results]
+
+
+def deck_fields(url: str, deck: str) -> list[str]:
+    """Field names of every note type that has notes in this deck."""
+    models = invoke(url, "modelNames")
+    found = multi(url, [("findNotes", {"query": f"{deck_query(deck)} {_search_term('note', m)}"}) for m in models])
+    used = [m for m, notes in zip(models, found) if notes]
+    fields: list[str] = []
+    for names in multi(url, [("modelFieldNames", {"modelName": m}) for m in used]):
+        fields += [f for f in names if f not in fields]
+    return fields
+
+
 def extract_word(value: str) -> str | None:
     """First run of hanzi in a field, after dropping pinyin annotations, sound tags and HTML."""
     text = _TAGS.sub("", _BRACKETS.sub("", _RT.sub("", value)))
@@ -53,25 +83,20 @@ def extract_word(value: str) -> str | None:
     return m.group() if m else None
 
 
-def card_word(card: dict, field_names: list[str]) -> str | None:
-    fields = {name.lower(): f["value"] for name, f in card["fields"].items()}
-    for name in field_names:
-        word = extract_word(fields.get(name.lower(), ""))
-        if word:
-            return word
-    return None
+def classify(cards: list[tuple[dict, str]], known_days: int) -> tuple[dict[str, tuple[str, int]], int]:
+    """cards: (card, field holding the word). Returns ({word: (status, best_interval)}, cards_without_word).
 
-
-def classify(cards: list[dict], field_names: list[str], known_days: int) -> tuple[dict[str, tuple[str, int]], int]:
-    """Returns ({word: (status, best_interval)}, cards_without_word).
+    Cards whose note type lacks the field are skipped silently: decks often mix note types.
 
     A word is "known" if any of its review cards has interval >= known_days,
     "learning" if any card was already studied, otherwise "new" (in Anki, never studied).
     """
     best: dict[str, int] = {}  # word -> best review interval, -1 = only new cards
     skipped = 0
-    for card in cards:
-        word = card_word(card, field_names)
+    for card, field in cards:
+        if field not in card["fields"]:
+            continue
+        word = extract_word(card["fields"][field]["value"])
         if word is None:
             skipped += 1
             continue

@@ -128,35 +128,110 @@ ApplicationWindow {
         id: settingsDialog
         objectName: "settingsDialog"
         anchors.centerIn: parent
-        width: 480
+        width: Math.min(640, win.width - 40)
+        height: Math.min(implicitHeight, win.height - 40)
         modal: true
         title: "Configurações"
+
         onAboutToShow: {
             urlField.text = backend.ankiUrl
-            queryField.text = backend.ankiQuery
-            fieldsField.text = backend.ankiWordFields
             daysField.value = backend.knownIntervalDays
+            sourcesModel.clear()
+            for (const src of backend.ankiSources)
+                sourcesModel.append({ deck: src.deck, field: src.field })
+            backend.loadDeckNames()
         }
-        onAccepted: backend.saveSettings(urlField.text, queryField.text, fieldsField.text, daysField.value)
+        onAccepted: {
+            const sources = []
+            for (let i = 0; i < sourcesModel.count; i++)
+                sources.push({ deck: sourcesModel.get(i).deck, field: sourcesModel.get(i).field })
+            backend.saveSettings(urlField.text, sources, daysField.value)
+        }
 
         footer: DialogButtonBox {
             Button { text: "Cancelar"; flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
             Button { text: "Salvar"; flat: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
         }
 
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 12
+        ListModel { id: sourcesModel }
 
-            TextField { id: urlField; Layout.fillWidth: true; placeholderText: "Endereço do AnkiConnect" }
-            TextField { id: queryField; Layout.fillWidth: true; placeholderText: "Busca do Anki, ex.: deck:Chines" }
-            TextField {
-                id: fieldsField
-                Layout.fillWidth: true
-                placeholderText: "Campos com a palavra, em ordem de prioridade"
+        ScrollView {
+            anchors.fill: parent
+            contentWidth: availableWidth
+
+            ColumnLayout {
+                width: parent.width
+                spacing: 12
+
+                TextField { id: urlField; Layout.fillWidth: true; placeholderText: "Endereço do AnkiConnect" }
+
+                Label { text: "Palavras que você estuda"; font.bold: true; Layout.topMargin: 8 }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    opacity: 0.7
+                    text: backend.deckNames.length ? "Escolha o deck e o campo onde fica a palavra. Subdecks são incluídos."
+                                                   : "Abra o Anki para listar os decks."
+                }
+
+                Repeater {
+                    model: sourcesModel
+
+                    RowLayout {
+                        id: row
+                        required property int index
+                        required property string deck
+                        required property string field
+                        property var fields: []
+                        Layout.fillWidth: true
+
+                        Component.onCompleted: if (deck) backend.requestDeckFields(deck)
+
+                        Connections {
+                            target: backend
+                            function onDeckFieldsReady(deckName, fieldNames) {
+                                if (deckName === row.deck) row.fields = fieldNames
+                            }
+                        }
+
+                        ComboBox {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 3
+                            model: backend.deckNames
+                            currentIndex: backend.deckNames.indexOf(row.deck)
+                            displayText: currentIndex < 0 ? (row.deck || "Escolha o deck") : currentText
+                            onActivated: {
+                                sourcesModel.setProperty(row.index, "deck", currentText)
+                                sourcesModel.setProperty(row.index, "field", "")
+                                row.fields = []
+                                backend.requestDeckFields(currentText)
+                            }
+                        }
+                        ComboBox {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 2
+                            model: row.fields
+                            currentIndex: row.fields.indexOf(row.field)
+                            displayText: currentIndex < 0 ? (row.field || "Escolha o campo") : currentText
+                            onActivated: sourcesModel.setProperty(row.index, "field", currentText)
+                        }
+                        ToolButton {
+                            text: "✕"
+                            Accessible.name: "Remover"
+                            onClicked: sourcesModel.remove(row.index)
+                        }
+                    }
+                }
+
+                Button {
+                    text: "+ Adicionar deck"
+                    flat: true
+                    onClicked: sourcesModel.append({ deck: "", field: "" })
+                }
+
+                Label { text: "Conhecida a partir de quantos dias de intervalo"; Layout.topMargin: 8 }
+                SpinBox { id: daysField; from: 1; to: 3650; editable: true }
             }
-            Label { text: "Conhecida a partir de quantos dias de intervalo" }
-            SpinBox { id: daysField; from: 1; to: 3650; editable: true }
         }
     }
 }

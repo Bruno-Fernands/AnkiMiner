@@ -13,7 +13,9 @@ class Backend(QObject):
     statsChanged = Signal()
     settingsChanged = Signal()
     syncChanged = Signal()
-    _syncFinished = Signal(object)  # emitted from the sync thread, handled on the UI thread
+    deckNamesChanged = Signal()
+    deckFieldsReady = Signal(str, list)  # deck, field names
+    _workerDone = Signal(object, object)  # (callback, result) from a worker thread, run on the UI thread
 
     def __init__(self):
         super().__init__()
@@ -23,8 +25,9 @@ class Backend(QObject):
         self._anki_version = 0  # 0 = not connected
         self._syncing = False
         self._sync_message = ""
+        self._deck_names: list[str] = []
 
-        self._syncFinished.connect(self._on_sync_finished)
+        self._workerDone.connect(lambda callback, result: callback(result))
         self._net = QNetworkAccessManager(self)
         self._timer = QTimer(self, interval=5000)
         self._timer.timeout.connect(self.checkAnki)
@@ -60,36 +63,77 @@ class Backend(QObject):
     ankiConnected = Property(bool, _anki_connected, notify=ankiChanged)
     ankiVersion = Property(int, _anki_version_get, notify=ankiChanged)
 
+    def _in_background(self, work, callback):
+        """Run work() off the UI thread (AnkiConnect calls block); callback gets its result or the exception."""
+
+        def run():
+            try:
+                result = work()
+            except Exception as e:  # handed to the callback, which shows it to the user
+                result = e
+            self._workerDone.emit(callback, result)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    # --- Deck / field pickers for the settings dialog ---------------------
+    @Slot()
+    def loadDeckNames(self):
+        url = self._cfg["anki_url"]
+        self._in_background(lambda: anki.invoke(url, "deckNames"), self._on_deck_names)
+
+    def _on_deck_names(self, result):
+        self._deck_names = [] if isinstance(result, Exception) else sorted(result)
+        self.deckNamesChanged.emit()
+
+    def _deck_names_get(self):
+        return self._deck_names
+
+    deckNames = Property(list, _deck_names_get, notify=deckNamesChanged)
+
+    @Slot(str)
+    def requestDeckFields(self, deck: str):
+        url = self._cfg["anki_url"]
+        self._in_background(
+            lambda: anki.deck_fields(url, deck),
+            lambda result: self.deckFieldsReady.emit(deck, [] if isinstance(result, Exception) else result),
+        )
+
     # --- Anki word sync -------------------------------------------------
     @Slot()
     def syncAnki(self):
         if self._syncing:
             return
-        if not self._cfg["anki_query"].strip():
-            self._set_sync(False, "Defina nas Configurações a busca do Anki (ex.: deck:Chines).")
+        sources = self._cfg["anki_sources"]
+        if not sources:
+            self._set_sync(False, "Escolha nas Configurações de quais decks e campos ler as palavras.")
             return
         self._set_sync(True, "Lendo cartas do Anki…")
-        cfg = dict(self._cfg)
-        threading.Thread(target=self._sync_worker, args=(cfg,), daemon=True).start()
+        url, known_days = self._cfg["anki_url"], self._cfg["known_interval_days"]
 
-    def _sync_worker(self, cfg: dict):
-        try:
-            cards = anki.fetch_cards(cfg["anki_url"], cfg["anki_query"])
-            words, skipped = anki.classify(cards, cfg["anki_word_fields"], cfg["known_interval_days"])
-            self._syncFinished.emit((words, len(cards), skipped, None))
-        except Exception as e:  # shown to the user; the previous snapshot stays in the db
-            self._syncFinished.emit((None, 0, 0, str(e) or type(e).__name__))
+        def work():
+            fields_by_deck: dict[str, list[str]] = {}
+            for src in sources:
+                fields_by_deck.setdefault(src["deck"], []).append(src["field"])
+            cards, card_ids = [], set()
+            for deck, fields in fields_by_deck.items():  # fetch each deck once
+                deck_cards = anki.fetch_cards(url, anki.deck_query(deck))
+                card_ids.update(c["cardId"] for c in deck_cards)
+                cards += [(c, f) for c in deck_cards for f in fields]
+            words, skipped = anki.classify(cards, known_days)
+            return words, len(card_ids), skipped
+
+        self._in_background(work, self._on_sync_finished)
 
     def _on_sync_finished(self, result):
-        words, n_cards, skipped, error = result
-        if error:
-            self._set_sync(False, f"Falha ao ler o Anki: {error}")
+        if isinstance(result, Exception):  # the previous snapshot stays in the db
+            self._set_sync(False, f"Falha ao ler o Anki: {result or type(result).__name__}")
             return
+        words, n_cards, skipped = result
         db.replace_anki_words(self._db, words)
         self._refresh_stats()
         msg = f"{n_cards} cartas lidas, {len(words)} palavras."
         if skipped:
-            msg += f" Cartas sem hanzi nos campos configurados: {skipped}."
+            msg += f" Cartas sem hanzi no campo escolhido: {skipped}."
         self._set_sync(False, msg)
 
     def _set_sync(self, syncing: bool, message: str):
@@ -126,16 +170,19 @@ class Backend(QObject):
         return Property(kind, lambda self: to_qml(self._cfg[key]), notify=notify)
 
     ankiUrl = _setting("anki_url", str, settingsChanged)
-    ankiQuery = _setting("anki_query", str, settingsChanged)
-    ankiWordFields = _setting("anki_word_fields", str, settingsChanged, ", ".join)
+    ankiSources = _setting("anki_sources", list, settingsChanged)
     knownIntervalDays = _setting("known_interval_days", int, settingsChanged)
     del _setting
 
-    @Slot(str, str, str, int)
-    def saveSettings(self, anki_url: str, anki_query: str, word_fields: str, known_days: int):
+    @Slot(str, list, int)
+    def saveSettings(self, anki_url: str, sources: list, known_days: int):
         self._cfg["anki_url"] = anki_url.strip() or config.DEFAULTS["anki_url"]
-        self._cfg["anki_query"] = anki_query.strip()
-        self._cfg["anki_word_fields"] = [f.strip() for f in word_fields.split(",") if f.strip()]
+        clean = []
+        for src in sources:  # drop half-filled rows and duplicates
+            pair = {"deck": str(src.get("deck") or ""), "field": str(src.get("field") or "")}
+            if pair["deck"] and pair["field"] and pair not in clean:
+                clean.append(pair)
+        self._cfg["anki_sources"] = clean
         self._cfg["known_interval_days"] = max(1, known_days)
         config.save(self._cfg)
         self.settingsChanged.emit()

@@ -22,23 +22,29 @@ def card(fields, type_, ivl):
             "type": type_, "interval": ivl}
 
 cards = [
-    card({"Expression": "上当[shang4 dang4]"}, 2, 30),            # known
-    card({"Simplified": "", "Expression": "恋爱"}, 2, 5),           # learning (review, short ivl)
-    card({"Expression": "恋爱"}, 2, 40),                            # same word, other card -> known wins
-    card({"expression": "总分"}, 1, 0),                             # learning; field name case-insensitive
-    card({"Expression": "新词"}, 0, 0),                             # new
-    card({"Expression": "hello"}, 2, 100),                         # no hanzi -> skipped
+    (card({"Expression": "上当[shang4 dang4]"}, 2, 30), "Expression"),  # known
+    (card({"Simplified": "恋爱", "Expression": "x"}, 2, 5), "Simplified"),  # learning (review, short ivl)
+    (card({"Expression": "恋爱"}, 2, 40), "Expression"),  # same word from another deck -> known wins
+    (card({"Expression": "总分"}, 1, 0), "Expression"),  # learning
+    (card({"Expression": "新词"}, 0, 0), "Expression"),  # new
+    (card({"Expression": "hello"}, 2, 100), "Expression"),  # no hanzi -> skipped
+    (card({"Front": "汉字"}, 2, 100), "Expression"),  # note type without this field -> ignored, not counted
 ]
-words, skipped = anki.classify(cards, ["Simplified", "Expression"], 21)
+words, skipped = anki.classify(cards, 21)
 assert words == {"上当": ("known", 30), "恋爱": ("known", 40), "总分": ("learning", 0), "新词": ("new", 0)}, words
 assert skipped == 1
+
+# deck names are searched literally (Anki treats * and _ as wildcards)
+assert anki.deck_query("Chines::Meu chines 2.0") == 'deck:"Chines::Meu chines 2.0"'
+assert anki.deck_query('a"b*c_d') == 'deck:"a\\"b\\*c\\_d"'
 
 # config: defaults when missing, roundtrip, new defaults merged into old files
 with tempfile.TemporaryDirectory() as d:
     p = Path(d) / "sub" / "config.json"
     assert config.load(p) == config.DEFAULTS
-    config.save({"anki_url": "http://x:1"}, p)
+    config.save({"anki_url": "http://x:1", "old_key": 1}, p)
     assert config.load(p)["anki_url"] == "http://x:1"
+    assert "old_key" not in config.load(p)
 
 # db: empty stats, then sums
 con = db.connect(Path(":memory:"))
