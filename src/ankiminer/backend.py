@@ -13,8 +13,8 @@ class Backend(QObject):
     statsChanged = Signal()
     settingsChanged = Signal()
     syncChanged = Signal()
-    deckNamesChanged = Signal()
-    deckFieldsReady = Signal(str, list)  # deck, field names
+    noteTypesChanged = Signal()
+    fieldsReady = Signal(str, list)  # note type, its field names
     _workerDone = Signal(object, object)  # (callback, result) from a worker thread, run on the UI thread
 
     def __init__(self):
@@ -25,7 +25,7 @@ class Backend(QObject):
         self._anki_version = 0  # 0 = not connected
         self._syncing = False
         self._sync_message = ""
-        self._deck_names: list[str] = []
+        self._note_types: list[str] = []
 
         self._workerDone.connect(lambda callback, result: callback(result))
         self._net = QNetworkAccessManager(self)
@@ -75,27 +75,27 @@ class Backend(QObject):
 
         threading.Thread(target=run, daemon=True).start()
 
-    # --- Deck / field pickers for the settings dialog ---------------------
+    # --- Note type / field pickers for the settings dialog ----------------
     @Slot()
-    def loadDeckNames(self):
+    def loadNoteTypes(self):
         url = self._cfg["anki_url"]
-        self._in_background(lambda: anki.invoke(url, "deckNames"), self._on_deck_names)
+        self._in_background(lambda: anki.invoke(url, "modelNames"), self._on_note_types)
 
-    def _on_deck_names(self, result):
-        self._deck_names = [] if isinstance(result, Exception) else sorted(result)
-        self.deckNamesChanged.emit()
+    def _on_note_types(self, result):
+        self._note_types = [] if isinstance(result, Exception) else sorted(result)
+        self.noteTypesChanged.emit()
 
-    def _deck_names_get(self):
-        return self._deck_names
+    def _note_types_get(self):
+        return self._note_types
 
-    deckNames = Property(list, _deck_names_get, notify=deckNamesChanged)
+    noteTypes = Property(list, _note_types_get, notify=noteTypesChanged)
 
     @Slot(str)
-    def requestDeckFields(self, deck: str):
+    def requestFields(self, note_type: str):
         url = self._cfg["anki_url"]
         self._in_background(
-            lambda: anki.deck_fields(url, deck),
-            lambda result: self.deckFieldsReady.emit(deck, [] if isinstance(result, Exception) else result),
+            lambda: anki.invoke(url, "modelFieldNames", modelName=note_type),
+            lambda result: self.fieldsReady.emit(note_type, [] if isinstance(result, Exception) else result),
         )
 
     # --- Anki word sync -------------------------------------------------
@@ -103,22 +103,22 @@ class Backend(QObject):
     def syncAnki(self):
         if self._syncing:
             return
-        sources = self._cfg["anki_sources"]
+        sources = self._cfg["anki_note_fields"]
         if not sources:
-            self._set_sync(False, "Escolha nas Configurações de quais decks e campos ler as palavras.")
+            self._set_sync(False, "Escolha nas Configurações os tipos de nota e campos que têm as palavras.")
             return
         self._set_sync(True, "Lendo cartas do Anki…")
         url, known_days = self._cfg["anki_url"], self._cfg["known_interval_days"]
 
         def work():
-            fields_by_deck: dict[str, list[str]] = {}
+            fields_by_type: dict[str, list[str]] = {}
             for src in sources:
-                fields_by_deck.setdefault(src["deck"], []).append(src["field"])
+                fields_by_type.setdefault(src["note_type"], []).append(src["field"])
             cards, card_ids = [], set()
-            for deck, fields in fields_by_deck.items():  # fetch each deck once
-                deck_cards = anki.fetch_cards(url, anki.deck_query(deck))
-                card_ids.update(c["cardId"] for c in deck_cards)
-                cards += [(c, f) for c in deck_cards for f in fields]
+            for note_type, fields in fields_by_type.items():  # fetch each note type once
+                type_cards = anki.fetch_cards(url, anki.note_type_query(note_type))
+                card_ids.update(c["cardId"] for c in type_cards)
+                cards += [(c, f) for c in type_cards for f in fields]
             words, skipped = anki.classify(cards, known_days)
             return words, len(card_ids), skipped
 
@@ -170,7 +170,7 @@ class Backend(QObject):
         return Property(kind, lambda self: to_qml(self._cfg[key]), notify=notify)
 
     ankiUrl = _setting("anki_url", str, settingsChanged)
-    ankiSources = _setting("anki_sources", list, settingsChanged)
+    ankiNoteFields = _setting("anki_note_fields", list, settingsChanged)
     knownIntervalDays = _setting("known_interval_days", int, settingsChanged)
     del _setting
 
@@ -179,10 +179,10 @@ class Backend(QObject):
         self._cfg["anki_url"] = anki_url.strip() or config.DEFAULTS["anki_url"]
         clean = []
         for src in sources:  # drop half-filled rows and duplicates
-            pair = {"deck": str(src.get("deck") or ""), "field": str(src.get("field") or "")}
-            if pair["deck"] and pair["field"] and pair not in clean:
+            pair = {"note_type": str(src.get("note_type") or ""), "field": str(src.get("field") or "")}
+            if pair["note_type"] and pair["field"] and pair not in clean:
                 clean.append(pair)
-        self._cfg["anki_sources"] = clean
+        self._cfg["anki_note_fields"] = clean
         self._cfg["known_interval_days"] = max(1, known_days)
         config.save(self._cfg)
         self.settingsChanged.emit()

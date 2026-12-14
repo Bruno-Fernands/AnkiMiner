@@ -52,28 +52,8 @@ def _search_term(key: str, name: str) -> str:
     return f'{key}:"{escaped}"'
 
 
-def deck_query(deck: str) -> str:
-    return _search_term("deck", deck)  # includes subdecks, like Anki's browser
-
-
-def multi(url: str, calls: list[tuple[str, dict]]) -> list:
-    """Several actions in one request; each AnkiConnect round trip is slow."""
-    results = invoke(url, "multi", actions=[{"action": a, "params": p} for a, p in calls])
-    for r in results:
-        if isinstance(r, dict) and r.get("error"):
-            raise AnkiError(r["error"])
-    return [r["result"] if isinstance(r, dict) and "result" in r else r for r in results]
-
-
-def deck_fields(url: str, deck: str) -> list[str]:
-    """Field names of every note type that has notes in this deck."""
-    models = invoke(url, "modelNames")
-    found = multi(url, [("findNotes", {"query": f"{deck_query(deck)} {_search_term('note', m)}"}) for m in models])
-    used = [m for m, notes in zip(models, found) if notes]
-    fields: list[str] = []
-    for names in multi(url, [("modelFieldNames", {"modelName": m}) for m in used]):
-        fields += [f for f in names if f not in fields]
-    return fields
+def note_type_query(note_type: str) -> str:
+    return _search_term("note", note_type)
 
 
 def extract_word(value: str) -> str | None:
@@ -86,7 +66,7 @@ def extract_word(value: str) -> str | None:
 def classify(cards: list[tuple[dict, str]], known_days: int) -> tuple[dict[str, tuple[str, int]], int]:
     """cards: (card, field holding the word). Returns ({word: (status, best_interval)}, cards_without_word).
 
-    Cards whose note type lacks the field are skipped silently: decks often mix note types.
+    Cards whose note type lacks the field (renamed since it was configured) are skipped silently.
 
     A word is "known" if any of its review cards has interval >= known_days,
     "learning" if any card was already studied, otherwise "new" (in Anki, never studied).

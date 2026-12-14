@@ -137,14 +137,14 @@ ApplicationWindow {
             urlField.text = backend.ankiUrl
             daysField.value = backend.knownIntervalDays
             sourcesModel.clear()
-            for (const src of backend.ankiSources)
-                sourcesModel.append({ deck: src.deck, field: src.field })
-            backend.loadDeckNames()
+            for (const src of backend.ankiNoteFields)
+                sourcesModel.append({ noteType: src.note_type, field: src.field })
+            backend.loadNoteTypes()
         }
         onAccepted: {
             const sources = []
             for (let i = 0; i < sourcesModel.count; i++)
-                sources.push({ deck: sourcesModel.get(i).deck, field: sourcesModel.get(i).field })
+                sources.push({ note_type: sourcesModel.get(i).noteType, field: sourcesModel.get(i).field })
             backend.saveSettings(urlField.text, sources, daysField.value)
         }
 
@@ -163,15 +163,15 @@ ApplicationWindow {
                 width: parent.width
                 spacing: 12
 
-                TextField { id: urlField; Layout.fillWidth: true; placeholderText: "Endereço do AnkiConnect" }
+                TextField { id: urlField; Layout.fillWidth: true; Layout.topMargin: 8; placeholderText: "Endereço do AnkiConnect" }
 
                 Label { text: "Palavras que você estuda"; font.bold: true; Layout.topMargin: 8 }
                 Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                     opacity: 0.7
-                    text: backend.deckNames.length ? "Escolha o deck e o campo onde fica a palavra. Subdecks são incluídos."
-                                                   : "Abra o Anki para listar os decks."
+                    text: backend.noteTypes.length ? "Escolha o tipo de nota e o campo onde fica a palavra."
+                                                   : "Abra o Anki para listar os tipos de nota."
                 }
 
                 Repeater {
@@ -180,31 +180,31 @@ ApplicationWindow {
                     RowLayout {
                         id: row
                         required property int index
-                        required property string deck
+                        required property string noteType
                         required property string field
                         property var fields: []
                         Layout.fillWidth: true
 
-                        Component.onCompleted: if (deck) backend.requestDeckFields(deck)
+                        Component.onCompleted: if (noteType) backend.requestFields(noteType)
 
                         Connections {
                             target: backend
-                            function onDeckFieldsReady(deckName, fieldNames) {
-                                if (deckName === row.deck) row.fields = fieldNames
+                            function onFieldsReady(noteTypeName, fieldNames) {
+                                if (noteTypeName === row.noteType) row.fields = fieldNames
                             }
                         }
 
                         ComboBox {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 3
-                            model: backend.deckNames
-                            currentIndex: backend.deckNames.indexOf(row.deck)
-                            displayText: currentIndex < 0 ? (row.deck || "Escolha o deck") : currentText
+                            model: backend.noteTypes
+                            currentIndex: backend.noteTypes.indexOf(row.noteType)
+                            displayText: currentIndex < 0 ? (row.noteType || "Escolha o tipo de nota") : currentText
                             onActivated: {
-                                sourcesModel.setProperty(row.index, "deck", currentText)
+                                sourcesModel.setProperty(row.index, "noteType", currentText)
                                 sourcesModel.setProperty(row.index, "field", "")
                                 row.fields = []
-                                backend.requestDeckFields(currentText)
+                                backend.requestFields(currentText)
                             }
                         }
                         ComboBox {
@@ -224,9 +224,9 @@ ApplicationWindow {
                 }
 
                 Button {
-                    text: "+ Adicionar deck"
+                    text: "+ Adicionar tipo de nota"
                     flat: true
-                    onClicked: sourcesModel.append({ deck: "", field: "" })
+                    onClicked: sourcesModel.append({ noteType: "", field: "" })
                 }
 
                 Label { text: "Conhecida a partir de quantos dias de intervalo"; Layout.topMargin: 8 }

@@ -5,7 +5,7 @@ from pathlib import Path
 CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "ankiminer" / "config.json"
 DEFAULTS = {
     "anki_url": "http://127.0.0.1:8765",
-    "anki_sources": [],  # [{"deck": "Chinese", "field": "Expression"}], words are read from that field of that deck
+    "anki_note_fields": [],  # [{"note_type": "HSK", "field": "Simplified"}]: where the words live in Anki
     "known_interval_days": 21,
 }
 
