@@ -1,5 +1,8 @@
 """Run with: uv run python tests/test_core.py"""
+import json
+import sqlite3
 import tempfile
+import zipfile
 from pathlib import Path
 
 import opencc
@@ -28,12 +31,12 @@ cards = [
     (card({"Simplified": "恋爱", "Expression": "x"}, 2, 5), "Simplified"),  # learning (review, short ivl)
     (card({"Expression": "恋爱"}, 2, 40), "Expression"),  # same word in another note type -> known wins
     (card({"Expression": "总分"}, 1, 0), "Expression"),  # learning
-    (card({"Expression": "新词"}, 0, 0), "Expression"),  # new
+    (card({"Expression": "新词"}, 0, 0), "Expression"),  # in the deck, never studied -> learning
     (card({"Expression": "hello"}, 2, 100), "Expression"),  # no hanzi -> skipped
     (card({"Front": "汉字"}, 2, 100), "Expression"),  # field renamed in Anki -> ignored, not counted
 ]
 words, skipped = anki.classify(cards, 21)
-assert words == {"上当": ("known", 30), "恋爱": ("known", 40), "总分": ("learning", 0), "新词": ("new", 0)}, words
+assert words == {"上当": ("known", 30), "恋爱": ("known", 40), "总分": ("learning", 0), "新词": ("learning", 0)}, words
 assert skipped == 1
 
 # note type names are searched literally (Anki treats * and _ as wildcards)
@@ -48,19 +51,42 @@ with tempfile.TemporaryDirectory() as d:
     assert config.load(p)["anki_url"] == "http://x:1"
     assert "old_key" not in config.load(p)
 
-# db: empty stats, then sums
+# db: empty stats, then sums; manual statuses win over Anki
 con = db.connect(Path(":memory:"))
-assert db.stats(con) == {"hours_watched": 0, "cards_made": 0, "known": 0, "learning": 0, "new": 0, "ignored": 0}
+assert db.stats(con) == {"hours_watched": 0, "cards_made": 0, "known": 0, "learning": 0, "ignored": 0}
 db.add_watch_session(con, "2026-12-14T10:00:00", 5400)
 con.execute("INSERT INTO cards (created_at, word) VALUES ('t', '学习')")
 db.replace_anki_words(con, words)
 db.replace_anki_words(con, words)  # re-sync replaces, doesn't duplicate
-db.set_ignored(con, "啊", True)
-db.set_ignored(con, "啊", True)  # idempotent
-db.set_ignored(con, "嗯", True)
-db.set_ignored(con, "嗯", False)
-assert db.ignored_words(con) == {"啊"}
-assert db.stats(con) == {"hours_watched": 1.5, "cards_made": 1, "known": 2, "learning": 1, "new": 1, "ignored": 1}
+assert db.stats(con) == {"hours_watched": 1.5, "cards_made": 1, "known": 2, "learning": 2, "ignored": 0}
+db.set_override(con, "啊", "ignored")
+db.set_override(con, "你", "known")
+db.set_override(con, "总分", "unknown")  # Anki says learning, user says unknown
+db.set_override(con, "你", "known")  # idempotent
+assert db.word_overrides(con) == {"啊": "ignored", "你": "known", "总分": "unknown"}
+assert db.stats(con) == {"hours_watched": 1.5, "cards_made": 1, "known": 3, "learning": 1, "ignored": 1}
+try:
+    db.set_override(con, "x", "new")
+    raise AssertionError("invalid status accepted")
+except ValueError:
+    pass
+
+# db migration from the previous schema: ignored_words table and 'new' Anki status
+with tempfile.TemporaryDirectory() as d:
+    old = sqlite3.connect(Path(d) / "old.db")
+    old.executescript("""
+        CREATE TABLE anki_words (word TEXT PRIMARY KEY,
+            status TEXT NOT NULL CHECK (status IN ('known', 'learning', 'new')), interval INTEGER NOT NULL);
+        INSERT INTO anki_words VALUES ('新词', 'new', 0), ('上当', 'known', 30);
+        CREATE TABLE ignored_words (word TEXT PRIMARY KEY);
+        INSERT INTO ignored_words VALUES ('啊');
+    """)
+    old.commit()
+    old.close()
+    migrated = db.connect(Path(d) / "old.db")
+    assert db.word_overrides(migrated) == {"啊": "ignored"}
+    assert db.anki_word_status(migrated) == {"新词": "learning", "上当": "known"}
+    db.connect(Path(d) / "old.db")  # running the migration twice is harmless
 
 # pinyin tone marks
 assert dictionary.pinyin_marks("shang4 dang4") == "shàng dàng"
@@ -70,24 +96,76 @@ assert dictionary.pinyin_marks("Bei3 jing1") == "Běi jīng"
 assert dictionary.pinyin_marks("r5 m2") == "r m2"  # no vowel: left as is
 
 # CC-CEDICT parsing and lookups
-d = dictionary.Dictionary([
+con = db.connect(Path(":memory:"))
+dictionary.import_cedict(con, [
     "# comment",
     "上當 上当 [shang4 dang4] /taken in (by sb's deceit)/to be fooled/",
     "帥 帅 [Shuai4] /surname Shuai/",
     "帥 帅 [shuai4] /handsome/",
     "會 会 [hui4] /can/",
     "上 上 [shang4] /on/",
-    "綠帽子 绿帽子 [lu:4 mao4 zi5] /green hat/",
     "綠 绿 [lu:4] /green/see 綠帽子|绿帽子[lu:4 mao4 zi5]/",
 ])
-assert d.lookup("上当")[0]["pinyin"] == "shàng dàng"
-assert d.lookup("上當") == d.lookup("上当")  # traditional headwords work too
-assert [e["pinyin"] for e in d.lookup("帅")] == ["shuài", "Shuài"]  # proper nouns last
-assert d.lookup("绿")[0]["definitions"][1] == "see 綠帽子|绿帽子[lǜ mào zi]"
-assert d.lookup("nothing") == []
-around = d.words_around("我会上当吗", 1, 3)  # jieba's wrong token 会上
+assert dictionary.has_cedict(con)
+cedict = dictionary.lookup(con, ["上当"])["dictionaries"]
+assert cedict == [{"dictionary": "CC-CEDICT", "entries": [{"term": "上当", "reading": "shàng dàng", "alt": "上當",
+                   "definitions": ["taken in (by sb's deceit)", "to be fooled"]}]}], cedict
+assert dictionary.lookup(con, ["上當"])["dictionaries"][0]["entries"][0]["alt"] == "上当"  # traditional works too
+assert dictionary.lookup(con, ["上当", "上當"])["dictionaries"][0]["entries"].__len__() == 1  # shown once
+assert [e["reading"] for e in dictionary.lookup(con, ["帅"])["dictionaries"][0]["entries"]] == ["shuài", "Shuài"]
+assert dictionary.lookup(con, ["绿"])["dictionaries"][0]["entries"][0]["definitions"][1] == "see 綠帽子|绿帽子[lǜ mào zi]"
+assert dictionary.lookup(con, ["nothing"]) == {"frequencies": [], "dictionaries": []}
+around = dictionary.words_around(con, ["我会上当吗", "我會上當嗎"], 1, 3)  # jieba's wrong token 会上
 assert [w["word"] for w in around] == ["上当", "会", "上"], around
 assert around[0] == {"word": "上当", "start": 2, "end": 4}
+
+# Yomitan import: definitions (plain and structured), frequencies in every shape, junk files skipped
+with tempfile.TemporaryDirectory() as d:
+    path = Path(d) / "dict.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("index.json", json.dumps({"title": "Teste", "format": 3}))
+        z.writestr("term_bank_1.json", json.dumps([
+            ["上当", "shàngdàng", "", "", 0, ["动。受骗吃亏。"], 1, ""],
+            ["帅", "shuài", "", "", 0, [{"type": "structured-content", "content": [
+                {"tag": "div", "content": "【帥・帅】"},
+                {"tag": "ul", "content": [{"tag": "li", "content": "handsome"}, {"tag": "li", "content": [
+                    "cool ", {"tag": "span", "content": "(coll.)"}]}, {"tag": "img", "path": "x.png"}]}]}], 2, ""],
+            ["空", "kōng", "", "", 0, [{"type": "image", "path": "x.png"}], 3, ""],  # nothing to show -> skipped
+        ]))
+        z.writestr("term_meta_bank_1.json", json.dumps([
+            ["上当", "freq", 9397],
+            ["上当", "freq", 12000],  # second reading: the best rank is shown
+            ["帅", "freq", {"value": 500, "displayValue": "500㋕"}],
+            ["会", "freq", {"reading": "huì", "frequency": {"value": 20}}],
+            ["上", "pitch", {"reading": "x", "pitches": []}],  # not a frequency
+        ]))
+        z.writestr("__MACOSX/._term_bank_1.json", "garbage")
+    result = dictionary.import_yomitan(con, path)
+    assert result["title"] == "Teste" and result["terms"] == 2 and result["frequencies"] == 4, result
+    info = dictionary.lookup(con, ["帅"])
+    assert info["frequencies"] == [{"dictionary": "Teste", "display": "500㋕"}]
+    assert info["dictionaries"][1]["entries"][0]["definitions"] == ["handsome", "cool (coll.)"], info
+    assert dictionary.lookup(con, ["上当"])["frequencies"] == [{"dictionary": "Teste", "display": "9397"}]
+    assert dictionary.lookup(con, ["会"])["frequencies"] == [{"dictionary": "Teste", "display": "20"}]
+
+    bad = Path(d) / "bad.zip"
+    with zipfile.ZipFile(bad, "w") as z:
+        z.writestr("readme.txt", "hi")
+    try:
+        dictionary.import_yomitan(con, bad)
+        raise AssertionError("bad zip accepted")
+    except dictionary.DictionaryError:
+        pass
+
+# disabling hides a dictionary everywhere; the built-in one can't be removed
+cedict_id, teste_id = [x["id"] for x in dictionary.list_dictionaries(con)]
+dictionary.set_enabled(con, teste_id, False)
+assert dictionary.lookup(con, ["帅"])["frequencies"] == []
+assert [g["dictionary"] for g in dictionary.lookup(con, ["帅"])["dictionaries"]] == ["CC-CEDICT"]
+dictionary.remove(con, cedict_id)
+dictionary.remove(con, teste_id)
+assert [x["title"] for x in dictionary.list_dictionaries(con)] == ["CC-CEDICT"]
+assert con.execute("SELECT COUNT(*) FROM dict_frequencies").fetchone()[0] == 0
 
 # segmentation works on simplified text but returns the displayed (traditional) characters
 chinese.initialize()

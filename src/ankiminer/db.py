@@ -4,6 +4,8 @@ from pathlib import Path
 
 DB_PATH = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "ankiminer" / "ankiminer.db"
 
+STATUSES = ("known", "learning", "unknown", "ignored")
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS watch_sessions (
     id INTEGER PRIMARY KEY,
@@ -19,22 +21,71 @@ CREATE TABLE IF NOT EXISTS cards (
 -- snapshot of the Anki collection, rebuilt on every sync
 CREATE TABLE IF NOT EXISTS anki_words (
     word TEXT PRIMARY KEY,
-    status TEXT NOT NULL CHECK (status IN ('known', 'learning', 'new')),
+    status TEXT NOT NULL CHECK (status IN ('known', 'learning')),
     interval INTEGER NOT NULL
 );
--- words marked "ignored" in the player (names, interjections...): never shown as unknown
-CREATE TABLE IF NOT EXISTS ignored_words (
-    word TEXT PRIMARY KEY
+-- status chosen by hand in the player; wins over Anki
+CREATE TABLE IF NOT EXISTS word_overrides (
+    word TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK (status IN ('known', 'learning', 'unknown', 'ignored'))
 );
+-- imported dictionaries (CC-CEDICT and Yomitan zips): definitions and/or frequencies
+CREATE TABLE IF NOT EXISTS dictionaries (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    builtin INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    terms INTEGER NOT NULL DEFAULT 0,
+    frequencies INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS dict_terms (
+    dict_id INTEGER NOT NULL,
+    term TEXT NOT NULL,
+    reading TEXT NOT NULL,
+    alt TEXT NOT NULL DEFAULT '',  -- other script of the term, when the dictionary has it
+    definitions TEXT NOT NULL,  -- JSON list of strings
+    score INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS dict_terms_term ON dict_terms (term);
+CREATE TABLE IF NOT EXISTS dict_frequencies (
+    dict_id INTEGER NOT NULL,
+    term TEXT NOT NULL,
+    value REAL,
+    display TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS dict_frequencies_term ON dict_frequencies (term);
 """
 
 
 def connect(path: Path = DB_PATH) -> sqlite3.Connection:
     if path != Path(":memory:"):
         path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path)
+    con = sqlite3.connect(path, timeout=30)
+    con.execute("PRAGMA journal_mode=WAL")  # dictionary imports write from a background thread
     con.executescript(SCHEMA)
+    _migrate(con)
     return con
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    with con:
+        # ignored_words became word_overrides
+        if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'ignored_words'").fetchone():
+            con.execute("INSERT OR IGNORE INTO word_overrides SELECT word, 'ignored' FROM ignored_words")
+            con.execute("DROP TABLE ignored_words")
+        # cards never studied used to be 'new'; they now count as learning
+        if "'new'" in con.execute("SELECT sql FROM sqlite_master WHERE name = 'anki_words'").fetchone()[0]:
+            con.executescript("""
+                ALTER TABLE anki_words RENAME TO anki_words_old;
+                CREATE TABLE anki_words (
+                    word TEXT PRIMARY KEY,
+                    status TEXT NOT NULL CHECK (status IN ('known', 'learning')),
+                    interval INTEGER NOT NULL
+                );
+                INSERT INTO anki_words SELECT word, CASE status WHEN 'new' THEN 'learning' ELSE status END, interval
+                    FROM anki_words_old;
+                DROP TABLE anki_words_old;
+            """)
 
 
 def replace_anki_words(con: sqlite3.Connection, words: dict[str, tuple[str, int]]) -> None:
@@ -50,16 +101,15 @@ def anki_word_status(con: sqlite3.Connection) -> dict[str, str]:
     return dict(con.execute("SELECT word, status FROM anki_words").fetchall())
 
 
-def ignored_words(con: sqlite3.Connection) -> set[str]:
-    return {w for (w,) in con.execute("SELECT word FROM ignored_words")}
+def word_overrides(con: sqlite3.Connection) -> dict[str, str]:
+    return dict(con.execute("SELECT word, status FROM word_overrides").fetchall())
 
 
-def set_ignored(con: sqlite3.Connection, word: str, ignored: bool) -> None:
+def set_override(con: sqlite3.Connection, word: str, status: str) -> None:
+    if status not in STATUSES:
+        raise ValueError(status)
     with con:
-        if ignored:
-            con.execute("INSERT OR IGNORE INTO ignored_words (word) VALUES (?)", (word,))
-        else:
-            con.execute("DELETE FROM ignored_words WHERE word = ?", (word,))
+        con.execute("INSERT OR REPLACE INTO word_overrides (word, status) VALUES (?, ?)", (word, status))
 
 
 def add_watch_session(con: sqlite3.Connection, started_at: str, seconds: float) -> None:
@@ -70,13 +120,17 @@ def add_watch_session(con: sqlite3.Connection, started_at: str, seconds: float) 
 def stats(con: sqlite3.Connection) -> dict:
     seconds = con.execute("SELECT COALESCE(SUM(seconds), 0) FROM watch_sessions").fetchone()[0]
     cards = con.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
-    by_status = dict(con.execute("SELECT status, COUNT(*) FROM anki_words GROUP BY status").fetchall())
-    ignored = con.execute("SELECT COUNT(*) FROM ignored_words").fetchone()[0]
+    by_status = dict(con.execute("""
+        SELECT status, COUNT(*) FROM (
+            SELECT word, status FROM word_overrides
+            UNION ALL
+            SELECT word, status FROM anki_words WHERE word NOT IN (SELECT word FROM word_overrides)
+        ) GROUP BY status
+    """).fetchall())
     return {
         "hours_watched": seconds / 3600,
         "cards_made": cards,
         "known": by_status.get("known", 0),
         "learning": by_status.get("learning", 0),
-        "new": by_status.get("new", 0),
-        "ignored": ignored,
+        "ignored": by_status.get("ignored", 0),
     }

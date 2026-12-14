@@ -80,7 +80,7 @@ ApplicationWindow {
             StatCard {
                 label: "Aprendendo"
                 value: backend.learningWords
-                hint: backend.newWords + " ainda novas no Anki"
+                hint: "inclui cartas ainda não estudadas"
             }
             StatCard { label: "Horas no player"; value: backend.hoursWatched.toFixed(1) }
             StatCard { label: "Cartas criadas"; value: backend.cardsMade }
@@ -124,6 +124,13 @@ ApplicationWindow {
         title: "Escolha um vídeo"
         nameFilters: ["Vídeos (*.mp4 *.mkv *.webm *.avi *.mov *.m4v *.ts *.flv)", "Todos os arquivos (*)"]
         onAccepted: win.openPlayer(selectedFile)
+    }
+
+    FileDialog {
+        id: dictionaryDialog
+        title: "Escolha um dicionário do Yomitan"
+        nameFilters: ["Dicionários do Yomitan (*.zip)", "Todos os arquivos (*)"]
+        onAccepted: backend.importDictionary(selectedFile)
     }
 
     Component {
@@ -242,6 +249,63 @@ ApplicationWindow {
 
                 Label { text: "Conhecida a partir de quantos dias de intervalo"; Layout.topMargin: 8 }
                 SpinBox { id: daysField; from: 1; to: 3650; editable: true }
+
+                Label { text: "Dicionários"; font.bold: true; Layout.topMargin: 16 }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    opacity: 0.7
+                    text: "Marque os que aparecem no pop-up. Mudanças aqui valem na hora. Aceita dicionários do Yomitan (.zip), de definições ou de frequência."
+                }
+
+                Repeater {
+                    model: backend.dictionaries
+
+                    RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+
+                        CheckBox {
+                            checked: modelData.enabled
+                            onToggled: backend.setDictionaryEnabled(modelData.id, checked)
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Label { text: modelData.title; elide: Text.ElideRight; Layout.fillWidth: true }
+                            Label {
+                                opacity: 0.6
+                                font.pixelSize: 12
+                                text: [modelData.terms ? modelData.terms.toLocaleString(Qt.locale(), "f", 0) + " definições" : "",
+                                       modelData.frequencies ? modelData.frequencies.toLocaleString(Qt.locale(), "f", 0) + " frequências" : ""]
+                                      .filter(x => x).join(" · ") + (modelData.builtin ? " · embutido" : "")
+                            }
+                        }
+                        ToolButton {
+                            visible: !modelData.builtin
+                            text: "✕"
+                            Accessible.name: "Remover " + modelData.title
+                            onClicked: backend.removeDictionary(modelData.id)
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Button {
+                        text: "+ Importar dicionário…"
+                        flat: true
+                        enabled: !backend.importingDictionary
+                        onClicked: dictionaryDialog.open()
+                    }
+                    BusyIndicator { running: backend.importingDictionary; visible: running; Layout.preferredHeight: 32; Layout.preferredWidth: 32 }
+                }
+                Label {
+                    visible: backend.dictionaryMessage !== ""
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    opacity: 0.7
+                    text: backend.dictionaryMessage
+                }
             }
         }
     }

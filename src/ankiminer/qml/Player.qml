@@ -20,10 +20,10 @@ ApplicationWindow {
     Material.accent: Material.Teal
 
     readonly property var statusColors: ({
-        unknown: "#ff8a80", new: "#81d4fa", learning: "#ffd54f", known: "white", ignored: "white", none: "white"
+        unknown: "#ff6e6e", learning: "#ffeb3b", known: "white", ignored: "white", none: "white"
     })
     readonly property var statusNames: ({
-        unknown: "Desconhecida", new: "Nova no Anki", learning: "Aprendendo", known: "Conhecida", ignored: "Ignorada"
+        known: "Conhecida", learning: "Aprendendo", unknown: "Desconhecida", ignored: "Ignorada"
     })
 
     function escapeHtml(s) {
@@ -41,6 +41,14 @@ ApplicationWindow {
         const t = subtitleText.parsed.tokens[tokenIndex]
         player.pause()
         wordPopup.show(subtitleText.plain, subtitleText.parsed.sentence, t.word, t.start, t.end, x)
+    }
+
+    // keys 1-4: status of the word under the mouse, or of the open popup's word
+    function setStatusByKey(status) {
+        if (wordPopup.opened)
+            backend.setWordStatus(wordPopup.word, status)
+        else if (subtitleText.hoveredLink !== "")
+            backend.setWordStatus(subtitleText.parsed.tokens[parseInt(subtitleText.hoveredLink)].word, status)
     }
 
     function formatTime(s) {
@@ -65,6 +73,10 @@ ApplicationWindow {
         onTriggered: playerWindow.watchedSeconds += 1
     }
 
+    Shortcut { sequence: "1"; onActivated: setStatusByKey("known") }
+    Shortcut { sequence: "2"; onActivated: setStatusByKey("learning") }
+    Shortcut { sequence: "3"; onActivated: setStatusByKey("unknown") }
+    Shortcut { sequence: "4"; onActivated: setStatusByKey("ignored") }
     Shortcut { sequence: "Space"; onActivated: player.togglePause() }
     Shortcut { sequence: "Left"; onActivated: player.seek(-5) }
     Shortcut { sequence: "Right"; onActivated: player.seek(5) }

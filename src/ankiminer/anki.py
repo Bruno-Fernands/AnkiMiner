@@ -68,10 +68,10 @@ def classify(cards: list[tuple[dict, str]], known_days: int) -> tuple[dict[str, 
 
     Cards whose note type lacks the field (renamed since it was configured) are skipped silently.
 
-    A word is "known" if any of its review cards has interval >= known_days,
-    "learning" if any card was already studied, otherwise "new" (in Anki, never studied).
+    A word is "known" if any of its review cards has interval >= known_days, otherwise "learning"
+    (a card in the deck, even never studied, means you are learning it).
     """
-    best: dict[str, int] = {}  # word -> best review interval, -1 = only new cards
+    best: dict[str, int] = {}  # word -> best review interval (0 for new / learning cards)
     skipped = 0
     for card, field in cards:
         if field not in card["fields"]:
@@ -80,16 +80,8 @@ def classify(cards: list[tuple[dict, str]], known_days: int) -> tuple[dict[str, 
         if word is None:
             skipped += 1
             continue
-        if card["type"] == REVIEW:
-            ivl = card["interval"]
-        elif card["type"] == 0:
-            ivl = -1
-        else:
-            ivl = 0  # learning / relearning
-        best[word] = max(best.get(word, -1), ivl)
+        ivl = card["interval"] if card["type"] == REVIEW else 0
+        best[word] = max(best.get(word, 0), ivl)
 
-    words = {}
-    for word, ivl in best.items():
-        status = "known" if ivl >= known_days else "learning" if ivl >= 0 else "new"
-        words[word] = (status, max(ivl, 0))
+    words = {w: ("known" if ivl >= known_days else "learning", ivl) for w, ivl in best.items()}
     return words, skipped
