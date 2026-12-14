@@ -7,6 +7,7 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "edge-tts>=7.4.2",
     "jieba>=0.42.1",
     "mpv>=1.0.8",
     "opencc>=1.4.2",

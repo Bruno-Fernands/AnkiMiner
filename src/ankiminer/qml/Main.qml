@@ -160,6 +160,7 @@ ApplicationWindow {
             const card = backend.cardSettings
             cardNoteType = card.note_type
             cardDeck = card.deck
+            cardVoice = card.voice
             cardFieldItems = Object.assign({}, card.field_items)
             cardNoteFields = []
             if (cardNoteType) backend.requestFields(cardNoteType)
@@ -167,6 +168,7 @@ ApplicationWindow {
         }
         property string cardNoteType
         property string cardDeck
+        property string cardVoice
         property var cardFieldItems: ({})  // Anki field -> what the app puts in it
         property var cardNoteFields: []
         Connections {
@@ -180,7 +182,7 @@ ApplicationWindow {
             for (let i = 0; i < sourcesModel.count; i++)
                 sources.push({ note_type: sourcesModel.get(i).noteType, field: sourcesModel.get(i).field })
             backend.saveSettings(urlField.text, sources, daysField.value,
-                                 { note_type: cardNoteType, deck: cardDeck, field_items: cardFieldItems })
+                                 { note_type: cardNoteType, deck: cardDeck, field_items: cardFieldItems, voice: cardVoice })
         }
 
         footer: DialogButtonBox {
@@ -315,6 +317,7 @@ ApplicationWindow {
                                 { value: "sentence", text: "Frase" },
                                 { value: "sentence_pinyin", text: "Pinyin da frase" },
                                 { value: "sentence_audio", text: "Áudio da frase" },
+                                { value: "word_audio", text: "Áudio da palavra" },
                                 { value: "picture", text: "Imagem" }
                             ]
                             Layout.fillWidth: true
@@ -334,6 +337,32 @@ ApplicationWindow {
                                 }
                             }
                         }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: Object.values(settingsDialog.cardFieldItems).includes("word_audio")
+                    Label { text: "Voz do áudio da palavra" }
+                    ComboBox {
+                        id: voiceBox
+                        // edge-tts Mandarin voices (Microsoft's online text-to-speech)
+                        readonly property var voices: [
+                            { value: "zh-CN-XiaoxiaoNeural", text: "Xiaoxiao · China · feminina" },
+                            { value: "zh-CN-XiaoyiNeural", text: "Xiaoyi · China · feminina" },
+                            { value: "zh-CN-YunxiNeural", text: "Yunxi · China · masculina" },
+                            { value: "zh-CN-YunjianNeural", text: "Yunjian · China · masculina" },
+                            { value: "zh-CN-YunyangNeural", text: "Yunyang · China · masculina" },
+                            { value: "zh-TW-HsiaoChenNeural", text: "HsiaoChen · Taiwan · feminina" },
+                            { value: "zh-TW-HsiaoYuNeural", text: "HsiaoYu · Taiwan · feminina" },
+                            { value: "zh-TW-YunJheNeural", text: "YunJhe · Taiwan · masculina" }
+                        ]
+                        Layout.fillWidth: true
+                        model: voices
+                        textRole: "text"
+                        valueRole: "value"
+                        currentIndex: Math.max(0, voices.findIndex(v => v.value === settingsDialog.cardVoice))
+                        onActivated: settingsDialog.cardVoice = currentValue
                     }
                 }
 

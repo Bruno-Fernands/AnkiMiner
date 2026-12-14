@@ -51,7 +51,8 @@ with tempfile.TemporaryDirectory() as d:
     assert config.load(p)["anki_url"] == "http://x:1"
     assert "old_key" not in config.load(p)
     config.save({"card": {"note_type": "M", "deck": "D", "fields": {"word": "Front", "picture": ""}}}, p)
-    assert config.load(p)["card"] == {"note_type": "M", "deck": "D", "field_items": {"Front": "word"}}
+    assert config.load(p)["card"] == {"note_type": "M", "deck": "D", "field_items": {"Front": "word"},
+                                      "voice": "zh-CN-XiaoxiaoNeural"}
 
 # db: empty stats, then sums; manual statuses win over Anki
 con = db.connect(Path(":memory:"))
@@ -230,9 +231,12 @@ assert "<li>b</li>" in cards.definition_html([{"dictionary": "X", "entries": [{"
 assert "CC-CEDICT" in html_def and "<div>x</div>" in html_def and cards.definition_html([]) == ""
 settings = {"note_type": "Mining", "deck": "Chinês",
             "field_items": {"Word": "word", "Audio": "sentence_audio", "Audio2": "sentence_audio", "Py": "sentence_pinyin"}}
-note = cards.build_note(settings, {"word": "说得对", "sentence_pinyin": "shuōdeduì"}, b"mp3", b"img", "n1")
+settings["field_items"]["WordAudio"] = "word_audio"
+note = cards.build_note(settings, {"word": "说得对", "sentence_pinyin": "shuōdeduì"},
+                        {"sentence_audio": b"mp3", "word_audio": b"w", "picture": b"img"}, "n1")
 assert note["fields"] == {"Word": "说得对", "Py": "shuōdeduì"} and note["deckName"] == "Chinês" and note["modelName"] == "Mining"
-assert note["audio"] == [{"data": base64.b64encode(b"mp3").decode(), "filename": "n1.mp3", "fields": ["Audio", "Audio2"]}]
+assert note["audio"] == [{"data": base64.b64encode(b"mp3").decode(), "filename": "n1.mp3", "fields": ["Audio", "Audio2"]},
+                         {"data": base64.b64encode(b"w").decode(), "filename": "n1_word.mp3", "fields": ["WordAudio"]}]
 assert "picture" not in note  # not mapped
 assert cards.media_name("说/得 对").startswith("ankiminer_说得对_")
 

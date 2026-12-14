@@ -1,14 +1,18 @@
 """Anki cards from the player: sentence audio and a screenshot cut with ffmpeg, sent with AnkiConnect's addNote."""
 
+import asyncio
 import base64
 import html
 import re
 import subprocess
 import time
 
+import edge_tts
+
 # what the app can fill in; config "card.field_items" says which one goes in each field of the note type
 TEXT_ITEMS = ("word", "reading", "definition", "frequency", "sentence", "sentence_pinyin")
-ITEMS = (*TEXT_ITEMS, "sentence_audio", "picture")
+ITEMS = (*TEXT_ITEMS, "sentence_audio", "word_audio", "picture")
+DEFAULT_VOICE = "zh-CN-XiaoxiaoNeural"
 AUDIO_PADDING = (0.1, 0.25)  # seconds before / after the subtitle: timings often cut the first and last syllable
 
 
@@ -31,6 +35,20 @@ def sentence_audio(video: str, start: float, end: float, audio_index: int = -1) 
     stream = f"0:{audio_index}" if audio_index >= 0 else "0:a:0"
     return _ffmpeg(["-ss", f"{start:.3f}", "-i", video, "-t", f"{end + AUDIO_PADDING[1] - start:.3f}",
                     "-map", stream, "-vn", "-c:a", "libmp3lame", "-q:a", "4", "-f", "mp3", "-"])
+
+
+def word_audio(text: str, voice: str = DEFAULT_VOICE) -> bytes:
+    """Microsoft Edge's online text-to-speech (no key needed), mp3."""
+    async def speak():
+        # short timeouts: offline, the card should not wait a minute for audio it can do without
+        tts = edge_tts.Communicate(text, voice, connect_timeout=5, receive_timeout=10, max_retries=1)
+        chunks = [c["data"] async for c in tts.stream() if c["type"] == "audio"]
+        return b"".join(chunks)
+
+    data = asyncio.run(speak())  # runs on a worker thread, which has no event loop of its own
+    if not data:
+        raise CardError("o serviço de voz não devolveu áudio")
+    return data
 
 
 def screenshot(video: str, at: float, width: int = 640) -> bytes:
@@ -61,10 +79,9 @@ def sentence_html(sentence: str, start: int, end: int) -> str:
     return html.escape(sentence[:start]) + f"<b>{html.escape(sentence[start:end])}</b>" + html.escape(sentence[end:])
 
 
-def build_note(settings: dict, values: dict[str, str], audio: bytes | None, picture: bytes | None,
-               media_name: str) -> dict:
+def build_note(settings: dict, values: dict[str, str], media: dict[str, bytes | None], media_name: str) -> dict:
     """AnkiConnect addNote params. settings: {"note_type", "deck", "field_items": {Anki field: item}};
-    values: text of each TEXT_ITEMS item."""
+    values: text of each TEXT_ITEMS item; media: {"sentence_audio" | "word_audio" | "picture": bytes}."""
     items = settings["field_items"]
     note = {
         "deckName": settings["deck"],
@@ -73,10 +90,12 @@ def build_note(settings: dict, values: dict[str, str], audio: bytes | None, pict
         "options": {"allowDuplicate": False, "duplicateScope": "deck"},
         "tags": ["ankiminer"],
     }
-    for kind, item, data, ext in (("audio", "sentence_audio", audio, ".mp3"), ("picture", "picture", picture, ".webp")):
+    for kind, item, suffix in (("audio", "sentence_audio", ".mp3"), ("audio", "word_audio", "_word.mp3"),
+                               ("picture", "picture", ".webp")):
         targets = [field for field, i in items.items() if i == item]
-        if data and targets:
-            note[kind] = [{"data": base64.b64encode(data).decode(), "filename": media_name + ext, "fields": targets}]
+        if media.get(item) and targets:
+            note.setdefault(kind, []).append(
+                {"data": base64.b64encode(media[item]).decode(), "filename": media_name + suffix, "fields": targets})
     return note
 
 

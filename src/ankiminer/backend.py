@@ -373,13 +373,18 @@ class Backend(QObject):
         video, sub_start, sub_end = clip.get("path", ""), clip.get("subStart"), clip.get("subEnd")
 
         def work():
-            audio = picture = None
+            media, warning = {}, ""
             if "sentence_audio" in wanted and sub_start is not None and sub_end is not None:
-                audio = cards.sentence_audio(video, sub_start, sub_end, int(clip.get("audioIndex", -1)))
+                media["sentence_audio"] = cards.sentence_audio(video, sub_start, sub_end, int(clip.get("audioIndex", -1)))
             if "picture" in wanted:
-                picture = cards.screenshot(video, clip.get("position", 0.0))
-            note = cards.build_note(settings, values, audio, picture, cards.media_name(word))
-            return anki.invoke(url, "addNote", note=note)
+                media["picture"] = cards.screenshot(video, clip.get("position", 0.0))
+            if "word_audio" in wanted:
+                try:  # online: without it the card is still worth making
+                    media["word_audio"] = cards.word_audio(displayed, settings["voice"])
+                except Exception as e:
+                    warning = f" (sem áudio da palavra: {e or type(e).__name__})"
+            note = cards.build_note(settings, values, media, cards.media_name(word))
+            return anki.invoke(url, "addNote", note=note), warning
 
         def done(result):
             if isinstance(result, Exception):
@@ -388,14 +393,15 @@ class Backend(QObject):
                     text = "já existe uma carta com essa palavra nesse baralho"
                 self._set_export(False, f"Não criei a carta: {text}")
                 return
-            db.add_card(self._db, datetime.now().isoformat(timespec="seconds"), word, result)
+            note_id, warning = result
+            db.add_card(self._db, datetime.now().isoformat(timespec="seconds"), word, note_id)
             if self._overrides.get(word) == "unknown":  # it's in Anki now: let the Anki status count
                 db.clear_override(self._db, word)
                 del self._overrides[word]
             self._word_status.setdefault(word, "learning")  # until the next sync reads the new card
             self._refresh_stats()
             self._bump_status()
-            self._set_export(False, f"Carta de {displayed} criada.")
+            self._set_export(False, f"Carta de {displayed} criada{warning}.")
 
         self._set_export(True, "Criando carta…")
         self._in_background(work, done)
@@ -453,6 +459,7 @@ class Backend(QObject):
             "note_type": str(card.get("note_type") or ""),
             "deck": str(card.get("deck") or ""),
             "field_items": {str(f): v for f, v in (card.get("field_items") or {}).items() if v in cards.ITEMS},
+            "voice": str(card.get("voice") or cards.DEFAULT_VOICE),
         }
         config.save(self._cfg)
         self.settingsChanged.emit()
