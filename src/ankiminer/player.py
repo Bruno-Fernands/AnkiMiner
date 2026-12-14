@@ -159,7 +159,12 @@ class MpvPlayer(QQuickFramebufferObject):
 
     @Slot()
     def subSeekPrevious(self):
-        self.mpv.command("sub-seek", -1)
+        """Back to the start of the current line; from (near) its start, to the previous line."""
+        start = self.mpv.sub_start
+        if start is not None and self._position - start > 1.0:
+            self.seekTo(start)
+        else:
+            self.mpv.command("sub-seek", -1)
 
     @Slot()
     def subSeekNext(self):

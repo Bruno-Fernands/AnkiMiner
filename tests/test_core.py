@@ -50,6 +50,8 @@ with tempfile.TemporaryDirectory() as d:
     config.save({"anki_url": "http://x:1", "old_key": 1}, p)
     assert config.load(p)["anki_url"] == "http://x:1"
     assert "old_key" not in config.load(p)
+    config.save({"card": {"note_type": "M", "deck": "D", "fields": {"word": "Front", "picture": ""}}}, p)
+    assert config.load(p)["card"] == {"note_type": "M", "deck": "D", "field_items": {"Front": "word"}}
 
 # db: empty stats, then sums; manual statuses win over Anki
 con = db.connect(Path(":memory:"))
@@ -220,13 +222,17 @@ import subprocess
 from ankiminer import cards
 
 assert cards.sentence_html("你<说>得对", 1, 4) == "你<b>&lt;说&gt;</b>得对"
-assert cards.definition_html([{"reading": "duì", "definitions": ["right", "a&b"]},
-                              {"reading": "", "definitions": ["x"]}]) == "<b>duì</b> right; a&amp;b<br>x"
-settings = {"note_type": "Mining", "deck": "Chinês", "fields": {"word": "Word", "sentence_audio": "Audio",
-                                                              "picture": "", "bogus": "X"}}
-note = cards.build_note(settings, "说得对", "shuō", "def", "s", b"mp3", b"img", "n1")
-assert note["fields"] == {"Word": "说得对"} and note["deckName"] == "Chinês" and note["modelName"] == "Mining"
-assert note["audio"] == [{"data": base64.b64encode(b"mp3").decode(), "filename": "n1.mp3", "fields": ["Audio"]}]
+html_def = cards.definition_html([
+    {"dictionary": "CC-CEDICT", "entries": [{"reading": "duì", "alt": "對", "definitions": ["right", "a&b"]}]},
+    {"dictionary": "HSK", "entries": [{"reading": "", "alt": "", "definitions": ["x"]}]}])
+assert html_def.count("<li>") == 2 and "a&amp;b" in html_def and "<b>duì</b>" in html_def and "對" in html_def
+assert "<li>b</li>" in cards.definition_html([{"dictionary": "X", "entries": [{"reading": "", "definitions": ["①a", "② b"]}]}])
+assert "CC-CEDICT" in html_def and "<div>x</div>" in html_def and cards.definition_html([]) == ""
+settings = {"note_type": "Mining", "deck": "Chinês",
+            "field_items": {"Word": "word", "Audio": "sentence_audio", "Audio2": "sentence_audio", "Py": "sentence_pinyin"}}
+note = cards.build_note(settings, {"word": "说得对", "sentence_pinyin": "shuōdeduì"}, b"mp3", b"img", "n1")
+assert note["fields"] == {"Word": "说得对", "Py": "shuōdeduì"} and note["deckName"] == "Chinês" and note["modelName"] == "Mining"
+assert note["audio"] == [{"data": base64.b64encode(b"mp3").decode(), "filename": "n1.mp3", "fields": ["Audio", "Audio2"]}]
 assert "picture" not in note  # not mapped
 assert cards.media_name("说/得 对").startswith("ankiminer_说得对_")
 
@@ -242,5 +248,10 @@ with tempfile.TemporaryDirectory() as d:  # real ffmpeg on a generated 3 s clip
         raise AssertionError("missing video must fail")
     except cards.CardError:
         pass
+
+readings = {"觉得": "jué de", "事情": "shì qing"}.get
+toks = chinese.tokenize("我觉得，这件事情说得对", opencc.OpenCC("t2s").convert)[1]
+assert chinese.sentence_pinyin(toks, readings) == "wǒ juéde， zhèjiàn shìqing shuōdeduì", chinese.sentence_pinyin(toks, readings)
+assert chinese.pinyin("得", readings) == "de" and chinese.pinyin("说", readings) == "shuō"
 
 print("ok")

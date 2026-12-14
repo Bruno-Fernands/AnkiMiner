@@ -160,14 +160,14 @@ ApplicationWindow {
             const card = backend.cardSettings
             cardNoteType = card.note_type
             cardDeck = card.deck
-            cardFields = Object.assign({}, card.fields)
+            cardFieldItems = Object.assign({}, card.field_items)
             cardNoteFields = []
             if (cardNoteType) backend.requestFields(cardNoteType)
             backend.loadNoteTypes()
         }
         property string cardNoteType
         property string cardDeck
-        property var cardFields: ({})
+        property var cardFieldItems: ({})  // Anki field -> what the app puts in it
         property var cardNoteFields: []
         Connections {
             target: backend
@@ -180,7 +180,7 @@ ApplicationWindow {
             for (let i = 0; i < sourcesModel.count; i++)
                 sources.push({ note_type: sourcesModel.get(i).noteType, field: sourcesModel.get(i).field })
             backend.saveSettings(urlField.text, sources, daysField.value,
-                                 { note_type: cardNoteType, deck: cardDeck, fields: cardFields })
+                                 { note_type: cardNoteType, deck: cardDeck, field_items: cardFieldItems })
         }
 
         footer: DialogButtonBox {
@@ -283,7 +283,7 @@ ApplicationWindow {
                         displayText: currentIndex < 0 ? (settingsDialog.cardNoteType || "Tipo de nota") : currentText
                         onActivated: {
                             settingsDialog.cardNoteType = currentText
-                            settingsDialog.cardFields = {}
+                            settingsDialog.cardFieldItems = {}
                             settingsDialog.cardNoteFields = []
                             backend.requestFields(currentText)
                         }
@@ -300,28 +300,37 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     visible: settingsDialog.cardNoteType !== ""
                     columns: 2
+                    columnSpacing: 12
                     Repeater {
-                        model: [
-                            { item: "word", label: "Palavra" },
-                            { item: "reading", label: "Pinyin" },
-                            { item: "definition", label: "Definição" },
-                            { item: "sentence", label: "Frase" },
-                            { item: "sentence_audio", label: "Áudio da frase" },
-                            { item: "picture", label: "Imagem" }
-                        ]
+                        model: settingsDialog.cardNoteFields
                         delegate: RowLayout {
-                            required property var modelData
+                            id: fieldRow
+                            required property string modelData  // Anki field name
+                            readonly property var items: [
+                                { value: "", text: "—" },
+                                { value: "word", text: "Palavra" },
+                                { value: "reading", text: "Pinyin da palavra" },
+                                { value: "definition", text: "Definição" },
+                                { value: "frequency", text: "Frequência" },
+                                { value: "sentence", text: "Frase" },
+                                { value: "sentence_pinyin", text: "Pinyin da frase" },
+                                { value: "sentence_audio", text: "Áudio da frase" },
+                                { value: "picture", text: "Imagem" }
+                            ]
                             Layout.fillWidth: true
-                            Label { text: modelData.label; Layout.preferredWidth: 110 }
+                            Layout.preferredWidth: 1  // both columns the same width
+                            Label { text: fieldRow.modelData; elide: Text.ElideRight; Layout.preferredWidth: 100 }
                             ComboBox {
-                                readonly property var options: ["—"].concat(settingsDialog.cardNoteFields)
                                 Layout.fillWidth: true
-                                model: options
-                                currentIndex: Math.max(0, options.indexOf(settingsDialog.cardFields[modelData.item] || "—"))
+                                model: fieldRow.items
+                                textRole: "text"
+                                valueRole: "value"
+                                currentIndex: Math.max(0, fieldRow.items.findIndex(i => i.value === (settingsDialog.cardFieldItems[fieldRow.modelData] || "")))
                                 onActivated: {
-                                    const f = Object.assign({}, settingsDialog.cardFields)
-                                    f[modelData.item] = currentIndex > 0 ? currentText : ""
-                                    settingsDialog.cardFields = f
+                                    const f = Object.assign({}, settingsDialog.cardFieldItems)
+                                    if (currentValue) f[fieldRow.modelData] = currentValue
+                                    else delete f[fieldRow.modelData]
+                                    settingsDialog.cardFieldItems = f
                                 }
                             }
                         }

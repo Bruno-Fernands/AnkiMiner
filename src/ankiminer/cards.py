@@ -6,9 +6,13 @@ import re
 import subprocess
 import time
 
-# what the app can fill in; config "card.fields" maps each one to a field of the chosen note type
-ITEMS = ("word", "reading", "definition", "sentence", "sentence_audio", "picture")
+# what the app can fill in; config "card.field_items" says which one goes in each field of the note type
+TEXT_ITEMS = ("word", "reading", "definition", "frequency", "sentence", "sentence_pinyin")
+ITEMS = (*TEXT_ITEMS, "sentence_audio", "picture")
 AUDIO_PADDING = (0.1, 0.25)  # seconds before / after the subtitle: timings often cut the first and last syllable
+
+
+_NUMBERED = re.compile(r"^\s*[①-⑳]\s*")  # some dictionaries number their senses; the list numbers them already
 
 
 class CardError(Exception):
@@ -34,35 +38,45 @@ def screenshot(video: str, at: float, width: int = 640) -> bytes:
                     "-c:v", "libwebp", "-quality", "80", "-f", "webp", "-"])
 
 
-def definition_html(entries: list[dict]) -> str:
-    return "<br>".join(
-        (f"<b>{html.escape(e['reading'])}</b> " if e["reading"] else "") + html.escape("; ".join(e["definitions"][:6]))
-        for e in entries[:4]
-    )
+def definition_html(groups: list[dict]) -> str:
+    """Definitions of every dictionary, like the popup: dictionary name, then reading and a numbered list per
+    entry. Inline styles only, and colours by opacity, so it reads well on any note type and in night mode."""
+    out = []
+    for i, group in enumerate(groups):
+        out.append(f'<div style="font-size:0.7em;opacity:0.6;letter-spacing:0.05em;margin-top:{0 if i == 0 else 0.8}em">'
+                   f"{html.escape(group['dictionary'].upper())}</div>")
+        for e in group["entries"][:4]:
+            head = f"<b>{html.escape(e['reading'])}</b>" if e["reading"] else ""
+            if e.get("alt"):
+                head += f' <span style="opacity:0.6">{html.escape(e["alt"])}</span>'
+            if head:
+                out.append(f'<div style="margin-top:0.2em">{head}</div>')
+            items = [html.escape(_NUMBERED.sub("", d)) for d in e["definitions"][:8]]
+            out.append(f'<ol style="margin:0.1em 0 0.3em;padding-left:1.6em">{"".join(f"<li>{d}</li>" for d in items)}</ol>'
+                       if len(items) > 1 else f"<div>{items[0] if items else ''}</div>")
+    return f'<div style="text-align:left">{"".join(out)}</div>' if out else ""
 
 
 def sentence_html(sentence: str, start: int, end: int) -> str:
     return html.escape(sentence[:start]) + f"<b>{html.escape(sentence[start:end])}</b>" + html.escape(sentence[end:])
 
 
-def build_note(settings: dict, word: str, reading: str, definition: str, sentence: str,
-               audio: bytes | None, picture: bytes | None, media_name: str) -> dict:
-    """AnkiConnect addNote params. settings: {"note_type", "deck", "fields": {item: anki field}}."""
-    fields = {item: name for item, name in settings["fields"].items() if item in ITEMS and name}
-    values = {"word": word, "reading": reading, "definition": definition, "sentence": sentence}
+def build_note(settings: dict, values: dict[str, str], audio: bytes | None, picture: bytes | None,
+               media_name: str) -> dict:
+    """AnkiConnect addNote params. settings: {"note_type", "deck", "field_items": {Anki field: item}};
+    values: text of each TEXT_ITEMS item."""
+    items = settings["field_items"]
     note = {
         "deckName": settings["deck"],
         "modelName": settings["note_type"],
-        "fields": {fields[item]: value for item, value in values.items() if item in fields},
+        "fields": {field: values.get(item, "") for field, item in items.items() if item in TEXT_ITEMS},
         "options": {"allowDuplicate": False, "duplicateScope": "deck"},
         "tags": ["ankiminer"],
     }
-    if audio and "sentence_audio" in fields:
-        note["audio"] = [{"data": base64.b64encode(audio).decode(), "filename": media_name + ".mp3",
-                          "fields": [fields["sentence_audio"]]}]
-    if picture and "picture" in fields:
-        note["picture"] = [{"data": base64.b64encode(picture).decode(), "filename": media_name + ".webp",
-                            "fields": [fields["picture"]]}]
+    for kind, item, data, ext in (("audio", "sentence_audio", audio, ".mp3"), ("picture", "picture", picture, ".webp")):
+        targets = [field for field, i in items.items() if i == item]
+        if data and targets:
+            note[kind] = [{"data": base64.b64encode(data).decode(), "filename": media_name + ext, "fields": targets}]
     return note
 
 

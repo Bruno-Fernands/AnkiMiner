@@ -113,8 +113,8 @@ ApplicationWindow {
     Shortcut { sequence: "S"; onActivated: toggleStats() }
     Shortcut { sequence: "N"; onActivated: nextOneUnknown() }
     Shortcut { sequence: "Space"; onActivated: player.togglePause() }
-    Shortcut { sequence: "Left"; onActivated: player.seek(-5) }
-    Shortcut { sequence: "Right"; onActivated: player.seek(5) }
+    Shortcut { sequence: "Left"; onActivated: player.subSeekPrevious() }
+    Shortcut { sequence: "Right"; onActivated: player.subSeekNext() }
     Shortcut { sequence: "A"; onActivated: player.subSeekPrevious() }
     Shortcut { sequence: "D"; onActivated: player.subSeekNext() }
     Shortcut { sequence: "F"; onActivated: playerWindow.visibility = playerWindow.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }

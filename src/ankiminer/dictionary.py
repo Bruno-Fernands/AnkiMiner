@@ -228,6 +228,16 @@ def lookup(con: sqlite3.Connection, forms: list[str]) -> dict:
     return {"frequencies": list(frequencies.values()), "dictionaries": list(groups.values())}
 
 
+def reading(con: sqlite3.Connection, word: str) -> str | None:
+    """CC-CEDICT reading of a word, common entries before proper nouns."""
+    row = con.execute(
+        """SELECT t.reading FROM dict_terms t JOIN dictionaries d ON d.id = t.dict_id
+           WHERE d.builtin AND t.term = ? ORDER BY t.score DESC, t.rowid LIMIT 1""",
+        (word,),
+    ).fetchone()
+    return row[0] if row else None
+
+
 def words_around(con: sqlite3.Connection, sentences: list[str], start: int, end: int) -> list[dict]:
     """Dictionary words overlapping [start, end) in any of the sentences (same offsets: simplified and as
     displayed), longest first: other ways to read a click. Offsets index sentences[0]."""

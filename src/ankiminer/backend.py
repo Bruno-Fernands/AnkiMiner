@@ -355,24 +355,30 @@ class Backend(QObject):
         settings = self._cfg["card"]
         if self._exporting or not word:
             return
-        if not (settings["note_type"] and settings["deck"] and any(settings["fields"].values())):
+        if not (settings["note_type"] and settings["deck"] and settings["field_items"]):
             self._set_export(False, "Escolha o tipo de nota, o baralho e os campos da carta nas Configurações.")
             return
         displayed = display_sentence[start:end]
-        groups = self.lookup(word, displayed)["dictionaries"]
-        entries = groups[0]["entries"] if groups else []
-        url, fields = self._cfg["anki_url"], settings["fields"]
+        info = self.lookup(word, displayed)
+        reading_of = lambda w: dictionary.reading(self._db, w)  # noqa: E731
+        values = {
+            "word": displayed,
+            "reading": chinese.pinyin(word, reading_of),
+            "definition": cards.definition_html(info["dictionaries"]),
+            "frequency": info["frequencies"][0]["display"] if info["frequencies"] else "",
+            "sentence": cards.sentence_html(display_sentence, start, end),
+            "sentence_pinyin": chinese.sentence_pinyin(self.tokenize(display_sentence)["tokens"], reading_of),
+        }
+        url, wanted = self._cfg["anki_url"], set(settings["field_items"].values())
         video, sub_start, sub_end = clip.get("path", ""), clip.get("subStart"), clip.get("subEnd")
 
         def work():
             audio = picture = None
-            if fields.get("sentence_audio") and sub_start is not None and sub_end is not None:
+            if "sentence_audio" in wanted and sub_start is not None and sub_end is not None:
                 audio = cards.sentence_audio(video, sub_start, sub_end, int(clip.get("audioIndex", -1)))
-            if fields.get("picture"):
+            if "picture" in wanted:
                 picture = cards.screenshot(video, clip.get("position", 0.0))
-            note = cards.build_note(
-                settings, displayed, entries[0]["reading"] if entries else "", cards.definition_html(entries),
-                cards.sentence_html(display_sentence, start, end), audio, picture, cards.media_name(word))
+            note = cards.build_note(settings, values, audio, picture, cards.media_name(word))
             return anki.invoke(url, "addNote", note=note)
 
         def done(result):
@@ -446,7 +452,7 @@ class Backend(QObject):
         self._cfg["card"] = {
             "note_type": str(card.get("note_type") or ""),
             "deck": str(card.get("deck") or ""),
-            "fields": {k: str(v) for k, v in (card.get("fields") or {}).items() if k in cards.ITEMS and v},
+            "field_items": {str(f): v for f, v in (card.get("field_items") or {}).items() if v in cards.ITEMS},
         }
         config.save(self._cfg)
         self.settingsChanged.emit()

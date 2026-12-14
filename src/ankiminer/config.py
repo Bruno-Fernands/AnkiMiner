@@ -8,13 +8,16 @@ DEFAULTS = {
     "anki_note_fields": [],  # [{"note_type": "HSK", "field": "Simplified"}]: where the words live in Anki
     "known_interval_days": 21,
     "subtitle_script": "original",  # original | simplified | traditional
-    "card": {"note_type": "", "deck": "", "fields": {}},  # fields: {cards.ITEMS item: Anki field name}
+    "card": {"note_type": "", "deck": "", "field_items": {}},  # {Anki field: cards.ITEMS item}
 }
 
 
 def load(path: Path = CONFIG_PATH) -> dict:
     try:
         saved = json.loads(path.read_text())
+        card = saved.get("card") or {}
+        if "fields" in card:  # older versions mapped item -> field
+            card["field_items"] = {f: item for item, f in card.pop("fields").items() if f}
         return {key: saved.get(key, default) for key, default in DEFAULTS.items()}  # drops keys no longer used
     except FileNotFoundError:
         return dict(DEFAULTS)
