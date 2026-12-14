@@ -35,7 +35,7 @@ Gere dois valores (no seu PC ou no Shell do TrueNAS) e guarde-os num gerenciador
 
 ```bash
 openssl rand -hex 24      # CHANGE_ME_DB_PASSWORD (hex: não precisa escapar dentro da URL)
-openssl rand -base64 48   # CHANGE_ME_SECRET_KEY (assina os logins; trocar desloga todo mundo)
+openssl rand -hex 32      # CHANGE_ME_SECRET_KEY (assina os logins; trocar desloga todo mundo)
 ```
 
 ## 4. Túnel na Cloudflare
