@@ -33,7 +33,7 @@ def client():
     from ankiminer_server.db import engine
 
     with engine.begin() as con:  # every test starts with empty tables
-        con.exec_driver_sql("TRUNCATE users, invites, refresh_tokens CASCADE")
+        con.exec_driver_sql("TRUNCATE users, invites, refresh_tokens, records CASCADE")
     auth.limiter.clear()
     with TestClient(app) as c:
         yield c
