@@ -1,9 +1,15 @@
 import threading
+from datetime import datetime, timedelta
+
+import opencc
 
 from PySide6.QtCore import Property, QByteArray, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
 from . import anki, config, db
+
+# s2t only swaps characters; the regional variants (s2twp...) would also swap vocabulary
+_SCRIPT_CONVERTERS = {"simplified": opencc.OpenCC("t2s"), "traditional": opencc.OpenCC("s2t")}
 
 
 class Backend(QObject):
@@ -165,6 +171,27 @@ class Backend(QObject):
     newWords = _stat("new", int, statsChanged)
     del _stat
 
+    # --- Player -----------------------------------------------------------
+    @Slot(str, str, result=str)
+    def convertScript(self, text: str, script: str) -> str:
+        converter = _SCRIPT_CONVERTERS.get(script)
+        return converter.convert(text) if converter else text
+
+    @Slot(float)
+    def recordWatchTime(self, seconds: float):
+        if seconds < 1:
+            return
+        started = datetime.now() - timedelta(seconds=seconds)
+        db.add_watch_session(self._db, started.isoformat(timespec="seconds"), seconds)
+        self._refresh_stats()
+
+    @Slot(str)
+    def setSubtitleScript(self, script: str):
+        if script in ("original", *_SCRIPT_CONVERTERS):
+            self._cfg["subtitle_script"] = script
+            config.save(self._cfg)
+            self.settingsChanged.emit()
+
     # --- Settings -------------------------------------------------------
     def _setting(key, kind, notify, to_qml=lambda v: v):  # noqa: N805
         return Property(kind, lambda self: to_qml(self._cfg[key]), notify=notify)
@@ -172,6 +199,7 @@ class Backend(QObject):
     ankiUrl = _setting("anki_url", str, settingsChanged)
     ankiNoteFields = _setting("anki_note_fields", list, settingsChanged)
     knownIntervalDays = _setting("known_interval_days", int, settingsChanged)
+    subtitleScript = _setting("subtitle_script", str, settingsChanged)
     del _setting
 
     @Slot(str, list, int)

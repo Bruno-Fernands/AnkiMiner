@@ -42,6 +42,11 @@ def replace_anki_words(con: sqlite3.Connection, words: dict[str, tuple[str, int]
         )
 
 
+def add_watch_session(con: sqlite3.Connection, started_at: str, seconds: float) -> None:
+    with con:
+        con.execute("INSERT INTO watch_sessions (started_at, seconds) VALUES (?, ?)", (started_at, seconds))
+
+
 def stats(con: sqlite3.Connection) -> dict:
     seconds = con.execute("SELECT COALESCE(SUM(seconds), 0) FROM watch_sessions").fetchone()[0]
     cards = con.execute("SELECT COUNT(*) FROM cards").fetchone()[0]

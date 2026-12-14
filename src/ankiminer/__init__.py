@@ -1,16 +1,23 @@
+import os
 import signal
 import sys
 from pathlib import Path
 
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtQuickControls2 import QQuickStyle
 
+from . import player  # noqa: F401 - registers the MpvPlayer QML type
 from .backend import Backend
 
 
 def main() -> None:
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # Qt's loop swallows KeyboardInterrupt; let Ctrl+C close the app
+    # mpv draws through OpenGL. shortcut: the threaded render loop deadlocks with mpv's callbacks, so render on the
+    # GUI thread (fine for 30-60 fps video); revisit if the UI ever stutters during playback
+    QQuickWindow.setGraphicsApi(QSGRendererInterface.GraphicsApi.OpenGL)
+    os.environ.setdefault("QSG_RENDER_LOOP", "basic")
     app = QGuiApplication(sys.argv)
     app.setApplicationName("AnkiMiner")
     QQuickStyle.setStyle("Material")

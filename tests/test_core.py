@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory() as d:
 # db: empty stats, then sums
 con = db.connect(Path(":memory:"))
 assert db.stats(con) == {"hours_watched": 0, "cards_made": 0, "known": 0, "learning": 0, "new": 0}
-con.execute("INSERT INTO watch_sessions (started_at, seconds) VALUES ('t', 5400)")
+db.add_watch_session(con, "2026-12-14T10:00:00", 5400)
 con.execute("INSERT INTO cards (created_at, word) VALUES ('t', '学习')")
 db.replace_anki_words(con, words)
 db.replace_anki_words(con, words)  # re-sync replaces, doesn't duplicate

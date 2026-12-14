@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 ApplicationWindow {
@@ -110,18 +111,27 @@ ApplicationWindow {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 240
             Layout.preferredHeight: 64
-            onClicked: playerNotice.open()
+            onClicked: videoDialog.open()
         }
 
         Item { Layout.fillHeight: true }
     }
 
-    Dialog {
-        id: playerNotice
-        anchors.centerIn: parent
-        title: "Player"
-        standardButtons: Dialog.Ok
-        Label { text: "O player chega na fase 2." }
+    FileDialog {
+        id: videoDialog
+        objectName: "videoDialog"
+        title: "Escolha um vídeo"
+        nameFilters: ["Vídeos (*.mp4 *.mkv *.webm *.avi *.mov *.m4v *.ts *.flv)", "Todos os arquivos (*)"]
+        onAccepted: win.openPlayer(selectedFile)
+    }
+
+    Component {
+        id: playerComponent
+        Player {}
+    }
+
+    function openPlayer(url) {  // also used by tests
+        return playerComponent.createObject(win, { source: url })
     }
 
     Dialog {

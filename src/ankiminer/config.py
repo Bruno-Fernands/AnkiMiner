@@ -7,6 +7,7 @@ DEFAULTS = {
     "anki_url": "http://127.0.0.1:8765",
     "anki_note_fields": [],  # [{"note_type": "HSK", "field": "Simplified"}]: where the words live in Anki
     "known_interval_days": 21,
+    "subtitle_script": "original",  # original | simplified | traditional
 }
 
 
