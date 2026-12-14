@@ -5,9 +5,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from . import auth
 from .db import get_session
 
 app = FastAPI(title="AnkiMiner sync server")
+app.include_router(auth.router)
 
 SessionDep = Annotated[Session, Depends(get_session)]
 

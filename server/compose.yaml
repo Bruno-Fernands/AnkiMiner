@@ -19,6 +19,7 @@ services:
     build: .
     environment:
       DATABASE_URL: postgresql+psycopg://ankiminer:ankiminer@db:5432/ankiminer
+      SECRET_KEY: dev-only-key-not-for-production-0123456789
     ports:
       - "127.0.0.1:8100:8000"
     depends_on:
