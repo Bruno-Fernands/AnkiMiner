@@ -35,11 +35,30 @@ ApplicationWindow {
         return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")
     }
 
-    function subtitleHtml(tokens, hovered) {
+    function subtitleHtml(tokens, selected) {
         return tokens.map((t, i) => t.word
             ? '<a href="' + i + '" style="color:' + Theme.videoStatus[t.status] + ';text-decoration:'
-              + (hovered === String(i) ? "underline" : "none") + '">' + escapeHtml(t.text) + "</a>"
+              + (i === selected ? "underline" : "none") + '">' + escapeHtml(t.text) + "</a>"
             : escapeHtml(t.text)).join("")
+    }
+
+    // The selected word of the subtitle (underlined): keys 1-4 and E act on it, Q / W move it.
+    // It follows the mouse, and each new line starts on its first unknown word.
+    property int selectedToken: -1
+    function firstSelectable(tokens) {
+        const unknown = tokens.findIndex(t => t.word && t.status === "unknown")
+        return unknown >= 0 ? unknown : tokens.findIndex(t => t.word)
+    }
+    function moveSelection(step) {
+        const tokens = subtitleText.parsed.tokens
+        for (let i = selectedToken + step; i >= 0 && i < tokens.length; i += step)
+            if (tokens[i].word) { selectedToken = i; return }
+    }
+    function selectedWord() {  // the popup's word when it is open, else the selected one
+        if (wordPopup.opened)
+            return { word: wordPopup.word, sentence: wordPopup.displaySentence, start: wordPopup.start, end: wordPopup.end }
+        const t = subtitleText.parsed.tokens[selectedToken]
+        return t && t.word ? { word: t.word, sentence: subtitleText.plain, start: t.start, end: t.end } : null
     }
 
     function openWord(tokenIndex, x) {
@@ -48,22 +67,16 @@ ApplicationWindow {
         wordPopup.show(subtitleText.plain, subtitleText.parsed.sentence, t.word, t.start, t.end, x)
     }
 
-    // keys 1-4: status of the word under the mouse, or of the open popup's word
+    // keys 1-4: status of the selected word
     function setStatusByKey(status) {
-        if (wordPopup.opened)
-            backend.setWordStatus(wordPopup.word, status)
-        else if (subtitleText.hoveredLink !== "")
-            backend.setWordStatus(subtitleText.parsed.tokens[parseInt(subtitleText.hoveredLink)].word, status)
+        const w = selectedWord()
+        if (w) backend.setWordStatus(w.word, status)
     }
 
-    // E: card for the popup's word, or for the word under the mouse
+    // E: card for the selected word
     function exportCard() {
-        if (wordPopup.opened)
-            backend.exportCard(wordPopup.word, wordPopup.displaySentence, wordPopup.start, wordPopup.end, player.clipInfo())
-        else if (subtitleText.hoveredLink !== "") {
-            const t = subtitleText.parsed.tokens[parseInt(subtitleText.hoveredLink)]
-            backend.exportCard(t.word, subtitleText.plain, t.start, t.end, player.clipInfo())
-        }
+        const w = selectedWord()
+        if (w) backend.exportCard(w.word, w.sentence, w.start, w.end, player.clipInfo())
     }
 
     // analyse the whole subtitle whenever another track gets selected
@@ -143,7 +156,9 @@ ApplicationWindow {
     Shortcut { sequence: "4"; onActivated: setStatusByKey("ignored") }
     Shortcut { sequence: "E"; onActivated: exportCard() }
     Shortcut { sequence: "S"; onActivated: toggleStats() }
-    Shortcut { sequence: "L"; onActivated: sidePanel.shown = !sidePanel.shown }
+    Shortcut { sequence: "G"; onActivated: sidePanel.shown = !sidePanel.shown }
+    Shortcut { sequence: "Q"; onActivated: moveSelection(-1) }
+    Shortcut { sequence: "W"; onActivated: moveSelection(1) }
     Shortcut { sequence: "P"; onActivated: backend.setShowPinyin(!backend.showPinyin) }
     Shortcut { sequence: "N"; onActivated: nextOneUnknown() }
     Shortcut { sequence: "Space"; onActivated: player.togglePause() }
@@ -252,7 +267,16 @@ ApplicationWindow {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
                         textFormat: Text.RichText
-                        text: playerWindow.subtitleHtml(parsed.tokens, hoveredLink)
+                        text: playerWindow.subtitleHtml(parsed.tokens, playerWindow.selectedToken)
+                        property string selectionLine: ""  // the line the selection belongs to
+                        onParsedChanged: {
+                            const t = parsed.tokens[playerWindow.selectedToken]
+                            if (plain !== selectionLine || !t || !t.word) {  // a new line (or one just segmented)
+                                selectionLine = plain
+                                playerWindow.selectedToken = playerWindow.firstSelectable(parsed.tokens)
+                            }
+                        }
+                        onHoveredLinkChanged: if (hoveredLink !== "") playerWindow.selectedToken = parseInt(hoveredLink)
                         onLinkActivated: link => playerWindow.openWord(parseInt(link), lastMouse.x)
                         HoverHandler {
                             cursorShape: subtitleText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -383,7 +407,7 @@ ApplicationWindow {
                     AppButton { kind: backend.showPinyin ? "primary" : "secondary"; text: "Pinyin"; shortcutHint: "P"
                                 onClicked: backend.setShowPinyin(!backend.showPinyin) }
                     AppButton { kind: sidePanel.shown ? "secondary" : "ghost"; iconName: "panel"; Accessible.name: "Painel lateral"
-                                ToolTip.visible: hovered; ToolTip.text: "Legendas e estatísticas (L)"; onClicked: sidePanel.shown = !sidePanel.shown }
+                                ToolTip.visible: hovered; ToolTip.text: "Legendas e estatísticas (G)"; onClicked: sidePanel.shown = !sidePanel.shown }
                     AppButton { kind: "ghost"; iconName: "fullscreen"; Accessible.name: "Tela cheia"
                                 ToolTip.visible: hovered; ToolTip.text: "Tela cheia (F)"; onClicked: playerWindow.toggleFullscreen() }
                 }
