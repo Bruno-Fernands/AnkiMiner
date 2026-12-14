@@ -1,0 +1,60 @@
+# AnkiMiner sync server on TrueNAS SCALE 25.04: Apps > Discover Apps > ⋮ > Install via YAML.
+# Steps and how to get each CHANGE_ME value: server/deploy/README.md
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ankiminer
+      POSTGRES_PASSWORD: CHANGE_ME_DB_PASSWORD
+      POSTGRES_DB: ankiminer
+    volumes:
+      - /mnt/Armazenamento/configs/ankiminer/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ankiminer"]
+      interval: 10s
+      retries: 10
+
+  api:
+    image: ghcr.io/bruno-fernands/ankiminer-server:0.1.0
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://ankiminer:CHANGE_ME_DB_PASSWORD@db:5432/ankiminer
+      SECRET_KEY: CHANGE_ME_SECRET_KEY
+    depends_on:
+      db:
+        condition: service_healthy
+    # No published port on purpose: the API is reachable only through the tunnel,
+    # which is what makes trusting Cloudflare's client-IP header (login rate limit) safe.
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: CHANGE_ME_TUNNEL_TOKEN
+    depends_on:
+      - api
+
+  backup:  # a pg_dump a day, the last 14 kept; ZFS snapshots of the dataset cover the rest
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: ankiminer
+      PGPASSWORD: CHANGE_ME_DB_PASSWORD
+      PGDATABASE: ankiminer
+    volumes:
+      - /mnt/Armazenamento/configs/ankiminer/backups:/backups
+    entrypoint:
+      - sh
+      - -c
+      - >
+        while true; do
+        pg_dump -Fc -f /backups/ankiminer-$$(date +%F).dump && echo "backup ok $$(date +%F)";
+        find /backups -name '*.dump' -mtime +14 -delete;
+        sleep 86400;
+        done
+    depends_on:
+      api:
+        condition: service_healthy  # after the migrations, so the first dump has the tables
