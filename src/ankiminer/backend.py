@@ -6,7 +6,7 @@ import opencc
 from PySide6.QtCore import Property, QByteArray, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
-from . import anki, chinese, config, db, dictionary, video_stats
+from . import anki, cards, chinese, config, db, dictionary, video_stats
 
 # s2t only swaps characters; the regional variants (s2twp...) would also swap vocabulary
 _SCRIPT_CONVERTERS = {"simplified": opencc.OpenCC("t2s"), "traditional": opencc.OpenCC("s2t")}
@@ -25,6 +25,7 @@ class Backend(QObject):
     dictionariesChanged = Signal()
     videoStatsChanged = Signal()
     noteTypesChanged = Signal()
+    cardExportChanged = Signal()
     fieldsReady = Signal(str, list)  # note type, its field names
     _workerDone = Signal(object, object)  # (callback, result) from a worker thread, run on the UI thread
 
@@ -37,6 +38,9 @@ class Backend(QObject):
         self._syncing = False
         self._sync_message = ""
         self._note_types: list[str] = []
+        self._decks: list[str] = []
+        self._exporting = False
+        self._export_message = ""
         self._dictionary_ready = False
         self._dictionary_message = "Carregando dicionário…"
         self._importing = False
@@ -100,17 +104,17 @@ class Backend(QObject):
     # --- Note type / field pickers for the settings dialog ----------------
     @Slot()
     def loadNoteTypes(self):
+        """Note types and decks, for the settings dialog."""
         url = self._cfg["anki_url"]
-        self._in_background(lambda: anki.invoke(url, "modelNames"), self._on_note_types)
+        self._in_background(lambda: (anki.invoke(url, "modelNames"), anki.invoke(url, "deckNames")),
+                            self._on_note_types)
 
     def _on_note_types(self, result):
-        self._note_types = [] if isinstance(result, Exception) else sorted(result)
+        self._note_types, self._decks = ([], []) if isinstance(result, Exception) else map(sorted, result)
         self.noteTypesChanged.emit()
 
-    def _note_types_get(self):
-        return self._note_types
-
-    noteTypes = Property(list, _note_types_get, notify=noteTypesChanged)
+    noteTypes = Property(list, lambda self: self._note_types, notify=noteTypesChanged)
+    decks = Property(list, lambda self: self._decks, notify=noteTypesChanged)
 
     @Slot(str)
     def requestFields(self, note_type: str):
@@ -214,10 +218,6 @@ class Backend(QObject):
 
     def _refresh_dictionaries(self):
         self._dictionaries = dictionary.list_dictionaries(self._db)
-        self._video_segmented = None  # [(start, words)] of the subtitle track being watched
-        self._video_stats: dict = {}
-        self._video_stats_message = ""
-        self._analysis_id = 0  # ignore results of an analysis superseded by a newer track
         self.dictionariesChanged.emit()
 
     dictionaryReady = Property(bool, lambda self: self._dictionary_ready, notify=dictionaryChanged)
@@ -348,6 +348,59 @@ class Backend(QObject):
     videoStats = Property("QVariantMap", lambda self: self._video_stats, notify=videoStatsChanged)
     videoStatsMessage = Property(str, lambda self: self._video_stats_message, notify=videoStatsChanged)
 
+    # --- Card export ------------------------------------------------------
+    @Slot(str, str, int, int, "QVariantMap")
+    def exportCard(self, word: str, display_sentence: str, start: int, end: int, clip: dict):
+        """word: simplified, as segmented; display_sentence[start:end] is the word as shown on screen."""
+        settings = self._cfg["card"]
+        if self._exporting or not word:
+            return
+        if not (settings["note_type"] and settings["deck"] and any(settings["fields"].values())):
+            self._set_export(False, "Escolha o tipo de nota, o baralho e os campos da carta nas Configurações.")
+            return
+        displayed = display_sentence[start:end]
+        groups = self.lookup(word, displayed)["dictionaries"]
+        entries = groups[0]["entries"] if groups else []
+        url, fields = self._cfg["anki_url"], settings["fields"]
+        video, sub_start, sub_end = clip.get("path", ""), clip.get("subStart"), clip.get("subEnd")
+
+        def work():
+            audio = picture = None
+            if fields.get("sentence_audio") and sub_start is not None and sub_end is not None:
+                audio = cards.sentence_audio(video, sub_start, sub_end, int(clip.get("audioIndex", -1)))
+            if fields.get("picture"):
+                picture = cards.screenshot(video, clip.get("position", 0.0))
+            note = cards.build_note(
+                settings, displayed, entries[0]["reading"] if entries else "", cards.definition_html(entries),
+                cards.sentence_html(display_sentence, start, end), audio, picture, cards.media_name(word))
+            return anki.invoke(url, "addNote", note=note)
+
+        def done(result):
+            if isinstance(result, Exception):
+                text = str(result)
+                if "duplicate" in text:
+                    text = "já existe uma carta com essa palavra nesse baralho"
+                self._set_export(False, f"Não criei a carta: {text}")
+                return
+            db.add_card(self._db, datetime.now().isoformat(timespec="seconds"), word, result)
+            if self._overrides.get(word) == "unknown":  # it's in Anki now: let the Anki status count
+                db.clear_override(self._db, word)
+                del self._overrides[word]
+            self._word_status.setdefault(word, "learning")  # until the next sync reads the new card
+            self._refresh_stats()
+            self._bump_status()
+            self._set_export(False, f"Carta de {displayed} criada.")
+
+        self._set_export(True, "Criando carta…")
+        self._in_background(work, done)
+
+    def _set_export(self, exporting: bool, message: str):
+        self._exporting, self._export_message = exporting, message
+        self.cardExportChanged.emit()
+
+    exportingCard = Property(bool, lambda self: self._exporting, notify=cardExportChanged)
+    exportMessage = Property(str, lambda self: self._export_message, notify=cardExportChanged)
+
     # --- Player -----------------------------------------------------------
     @Slot(str, str, result=str)
     def convertScript(self, text: str, script: str) -> str:
@@ -377,10 +430,11 @@ class Backend(QObject):
     ankiNoteFields = _setting("anki_note_fields", list, settingsChanged)
     knownIntervalDays = _setting("known_interval_days", int, settingsChanged)
     subtitleScript = _setting("subtitle_script", str, settingsChanged)
+    cardSettings = _setting("card", "QVariantMap", settingsChanged)
     del _setting
 
-    @Slot(str, list, int)
-    def saveSettings(self, anki_url: str, sources: list, known_days: int):
+    @Slot(str, list, int, "QVariantMap")
+    def saveSettings(self, anki_url: str, sources: list, known_days: int, card: dict):
         self._cfg["anki_url"] = anki_url.strip() or config.DEFAULTS["anki_url"]
         clean = []
         for src in sources:  # drop half-filled rows and duplicates
@@ -389,6 +443,11 @@ class Backend(QObject):
                 clean.append(pair)
         self._cfg["anki_note_fields"] = clean
         self._cfg["known_interval_days"] = max(1, known_days)
+        self._cfg["card"] = {
+            "note_type": str(card.get("note_type") or ""),
+            "deck": str(card.get("deck") or ""),
+            "fields": {k: str(v) for k, v in (card.get("fields") or {}).items() if k in cards.ITEMS and v},
+        }
         config.save(self._cfg)
         self.settingsChanged.emit()
         self.checkAnki()
