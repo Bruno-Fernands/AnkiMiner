@@ -1,0 +1,33 @@
+import os
+import sqlite3
+from pathlib import Path
+
+DB_PATH = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "ankiminer" / "ankiminer.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS watch_sessions (
+    id INTEGER PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    seconds REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cards (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    word TEXT NOT NULL,
+    anki_note_id INTEGER
+);
+"""
+
+
+def connect(path: Path = DB_PATH) -> sqlite3.Connection:
+    if path != Path(":memory:"):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA)
+    return con
+
+
+def stats(con: sqlite3.Connection) -> dict:
+    seconds = con.execute("SELECT COALESCE(SUM(seconds), 0) FROM watch_sessions").fetchone()[0]
+    cards = con.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+    return {"hours_watched": seconds / 3600, "cards_made": cards}
