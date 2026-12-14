@@ -16,6 +16,12 @@ CREATE TABLE IF NOT EXISTS cards (
     word TEXT NOT NULL,
     anki_note_id INTEGER
 );
+-- snapshot of the Anki collection, rebuilt on every sync
+CREATE TABLE IF NOT EXISTS anki_words (
+    word TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK (status IN ('known', 'learning', 'new')),
+    interval INTEGER NOT NULL
+);
 """
 
 
@@ -27,7 +33,23 @@ def connect(path: Path = DB_PATH) -> sqlite3.Connection:
     return con
 
 
+def replace_anki_words(con: sqlite3.Connection, words: dict[str, tuple[str, int]]) -> None:
+    with con:  # one transaction: a failed sync keeps the previous snapshot
+        con.execute("DELETE FROM anki_words")
+        con.executemany(
+            "INSERT INTO anki_words (word, status, interval) VALUES (?, ?, ?)",
+            ((w, s, i) for w, (s, i) in words.items()),
+        )
+
+
 def stats(con: sqlite3.Connection) -> dict:
     seconds = con.execute("SELECT COALESCE(SUM(seconds), 0) FROM watch_sessions").fetchone()[0]
     cards = con.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
-    return {"hours_watched": seconds / 3600, "cards_made": cards}
+    by_status = dict(con.execute("SELECT status, COUNT(*) FROM anki_words GROUP BY status").fetchall())
+    return {
+        "hours_watched": seconds / 3600,
+        "cards_made": cards,
+        "known": by_status.get("known", 0),
+        "learning": by_status.get("learning", 0),
+        "new": by_status.get("new", 0),
+    }

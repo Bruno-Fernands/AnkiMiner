@@ -41,6 +41,12 @@ ApplicationWindow {
 
             Label { text: "AnkiMiner"; font.pixelSize: 20; font.bold: true }
             Item { Layout.fillWidth: true }
+            BusyIndicator { running: backend.syncing; visible: running; Layout.preferredHeight: 28; Layout.preferredWidth: 28 }
+            ToolButton {
+                text: "Sincronizar Anki"
+                enabled: backend.ankiConnected && !backend.syncing
+                onClicked: backend.syncAnki()
+            }
             Rectangle {
                 width: 10; height: 10; radius: 5
                 color: backend.ankiConnected ? "#4caf50" : "#f44336"
@@ -60,13 +66,30 @@ ApplicationWindow {
 
         GridLayout {
             Layout.fillWidth: true
-            columns: 3
+            columns: 4
             columnSpacing: 16
             rowSpacing: 16
 
-            StatCard { label: "Palavras conhecidas"; value: "—"; hint: "vem do Anki na fase 1" }
+            StatCard {
+                label: "Palavras conhecidas"
+                value: backend.knownWords
+                hint: "intervalo ≥ " + backend.knownIntervalDays + " dias"
+            }
+            StatCard {
+                label: "Aprendendo"
+                value: backend.learningWords
+                hint: backend.newWords + " ainda novas no Anki"
+            }
             StatCard { label: "Horas no player"; value: backend.hoursWatched.toFixed(1) }
             StatCard { label: "Cartas criadas"; value: backend.cardsMade }
+        }
+
+        Label {
+            visible: backend.syncMessage !== ""
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: backend.syncMessage
         }
 
         Label {
@@ -103,18 +126,37 @@ ApplicationWindow {
 
     Dialog {
         id: settingsDialog
+        objectName: "settingsDialog"
         anchors.centerIn: parent
         width: 480
         modal: true
         title: "Configurações"
-        standardButtons: Dialog.Save | Dialog.Cancel
-        onAboutToShow: urlField.text = backend.ankiUrl
-        onAccepted: backend.saveSettings(urlField.text)
+        onAboutToShow: {
+            urlField.text = backend.ankiUrl
+            queryField.text = backend.ankiQuery
+            fieldsField.text = backend.ankiWordFields
+            daysField.value = backend.knownIntervalDays
+        }
+        onAccepted: backend.saveSettings(urlField.text, queryField.text, fieldsField.text, daysField.value)
+
+        footer: DialogButtonBox {
+            Button { text: "Cancelar"; flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button { text: "Salvar"; flat: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+        }
 
         ColumnLayout {
             anchors.fill: parent
-            Label { text: "Endereço do AnkiConnect" }
-            TextField { id: urlField; Layout.fillWidth: true; placeholderText: "http://127.0.0.1:8765" }
+            spacing: 12
+
+            TextField { id: urlField; Layout.fillWidth: true; placeholderText: "Endereço do AnkiConnect" }
+            TextField { id: queryField; Layout.fillWidth: true; placeholderText: "Busca do Anki, ex.: deck:Chines" }
+            TextField {
+                id: fieldsField
+                Layout.fillWidth: true
+                placeholderText: "Campos com a palavra, em ordem de prioridade"
+            }
+            Label { text: "Conhecida a partir de quantos dias de intervalo" }
+            SpinBox { id: daysField; from: 1; to: 3650; editable: true }
         }
     }
 }
