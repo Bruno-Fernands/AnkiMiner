@@ -31,5 +31,6 @@ def main() -> None:
     if not engine.rootObjects():
         sys.exit(1)
     code = app.exec()
+    backend.final_sync()
     del engine  # destroy QML before backend, or bindings read a dead object on exit
     sys.exit(code)

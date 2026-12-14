@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import os
 import threading
@@ -10,7 +11,7 @@ import opencc
 from PySide6.QtCore import Property, QByteArray, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
-from . import anki, cards, chinese, config, db, dictionary, themes, video_stats, youtube
+from . import anki, cards, chinese, cloud, config, db, dictionary, themes, video_stats, youtube
 
 # s2t only swaps characters; the regional variants (s2twp...) would also swap vocabulary
 _SCRIPT_CONVERTERS = {"simplified": opencc.OpenCC("t2s"), "traditional": opencc.OpenCC("s2t")}
@@ -33,6 +34,7 @@ class Backend(QObject):
     youtubeChanged = Signal()
     themeChanged = Signal()
     libraryChanged = Signal()
+    accountChanged = Signal()  # login state, sync running, last sync, message
     youtubeReady = Signal("QVariantMap")  # youtube.resolve() result: open a player with it
     fieldsReady = Signal(str, list)  # note type, its field names
     _workerDone = Signal(object, object)  # (callback, result) from a worker thread, run on the UI thread
@@ -73,6 +75,18 @@ class Backend(QObject):
         self._timer.start()
         self.checkAnki()
         self._load_dictionary()
+
+        # account sync: on start, every 2 minutes, on demand and on quit (final_sync)
+        self._synced_settings = self._settings_snapshot()
+        account = self._cfg["account"]
+        self._client = cloud.Client(account["server"], account["username"]) if account.get("active") else None
+        self._cloud_busy = False
+        self._cloud_message = ""
+        self._cloud_last = ""
+        self._cloud_timer = QTimer(self, interval=120_000)
+        self._cloud_timer.timeout.connect(self.cloudSync)
+        self._cloud_timer.start()
+        QTimer.singleShot(2000, self.cloudSync)
 
     # --- Anki connection -------------------------------------------------
     @Slot()
@@ -559,7 +573,7 @@ class Backend(QObject):
     def setTheme(self, theme_id: str):
         if theme_id in self._themes:
             self._cfg["theme"] = theme_id
-            config.save(self._cfg)
+            self._save_config()
             self.themeChanged.emit()
 
     # --- Player -----------------------------------------------------------
@@ -572,7 +586,7 @@ class Backend(QObject):
     @Slot(bool)
     def setShowPinyin(self, show: bool):
         self._cfg["show_pinyin"] = show
-        config.save(self._cfg)
+        self._save_config()
         self.settingsChanged.emit()
 
     @Slot(str, str, result=str)
@@ -592,8 +606,130 @@ class Backend(QObject):
     def setSubtitleScript(self, script: str):
         if script in ("original", *_SCRIPT_CONVERTERS):
             self._cfg["subtitle_script"] = script
+            self._save_config()
+            self.settingsChanged.emit()
+
+    # --- Account sync -----------------------------------------------------
+    def _settings_snapshot(self) -> dict:
+        return copy.deepcopy({k: self._cfg[k] for k in cloud.SYNCED_SETTINGS})
+
+    def _save_config(self):
+        """Saves config.json and queues the synced settings that changed."""
+        config.save(self._cfg)
+        for key in cloud.SYNCED_SETTINGS:
+            if self._cfg[key] != self._synced_settings[key]:
+                db.mark_pending(self._db, "setting", key)
+        self._synced_settings = self._settings_snapshot()
+
+    def _set_cloud(self, busy: bool, message: str):
+        self._cloud_busy, self._cloud_message = busy, message
+        self.accountChanged.emit()
+
+    accountServer = Property(str, lambda self: self._cfg["account"]["server"], notify=accountChanged)
+    accountUser = Property(str, lambda self: self._cfg["account"]["username"], notify=accountChanged)
+    accountLoggedIn = Property(bool, lambda self: self._client is not None, notify=accountChanged)
+    cloudBusy = Property(bool, lambda self: self._cloud_busy, notify=accountChanged)
+    cloudMessage = Property(str, lambda self: self._cloud_message, notify=accountChanged)
+    cloudLastSync = Property(str, lambda self: self._cloud_last, notify=accountChanged)
+
+    @Slot(str, str, str)
+    def accountLogin(self, server: str, username: str, password: str):
+        self._account_auth(server, username, lambda client: client.login(password))
+
+    @Slot(str, str, str, str)
+    def accountRegister(self, server: str, invite: str, username: str, password: str):
+        self._account_auth(server, username, lambda client: client.register(invite, password))
+
+    def _account_auth(self, server: str, username: str, action):
+        if self._cloud_busy:
+            return
+        try:
+            client = cloud.Client(server, username)
+        except cloud.CloudError as e:
+            self._set_cloud(False, str(e))
+            return
+        self._set_cloud(True, "Entrando…")
+
+        def work():
+            action(client)
+            cloud.start_over(db.connect())  # pull everything and offer what this computer has
+
+        def done(result):
+            if isinstance(result, Exception):
+                self._set_cloud(False, str(result) if isinstance(result, cloud.CloudError) else f"Erro: {result}")
+                return
+            self._client = client
+            self._cfg["account"] = {"server": client.server, "username": client.username, "active": True}
+            config.save(self._cfg)
+            self._set_cloud(False, "")
+            self.cloudSync()
+
+        self._in_background(work, done)
+
+    @Slot()
+    def accountLogout(self):
+        client = self._client
+        if client is None:
+            return
+        self._drop_account("")
+        self._in_background(client.logout, lambda result: None)
+
+    def _drop_account(self, message: str):
+        self._client = None
+        self._cfg["account"] = {**self._cfg["account"], "active": False}
+        config.save(self._cfg)
+        self._set_cloud(False, message)
+
+    @Slot()
+    def cloudSync(self):
+        if self._client is None or self._cloud_busy:
+            return
+        self._set_cloud(True, "Sincronizando…")
+        client, cfg = self._client, copy.deepcopy(self._cfg)
+
+        def work():
+            con = db.connect()
+            try:
+                return cloud.sync(con, client, cfg), cfg
+            finally:
+                con.close()
+
+        self._in_background(work, self._on_cloud_synced)
+
+    def _on_cloud_synced(self, result):
+        if isinstance(result, cloud.LoggedOut):
+            self._drop_account(str(result))
+            return
+        if isinstance(result, Exception):
+            self._set_cloud(False, str(result) if isinstance(result, cloud.CloudError) else f"Falha ao sincronizar: {result}")
+            return
+        touched, cfg = result
+        if "setting" in touched:
+            for key in cloud.SYNCED_SETTINGS:
+                self._cfg[key] = cfg[key]
+            self._synced_settings = self._settings_snapshot()  # came from the server: nothing to queue
             config.save(self._cfg)
             self.settingsChanged.emit()
+            self.themeChanged.emit()
+        if "word_status" in touched:
+            self._overrides = db.word_overrides(self._db)
+            self._bump_status()  # also rebuilds the library
+        elif "media" in touched:
+            self._refresh_library()
+        if touched & {"word_status", "watch_session", "card"}:
+            self._refresh_stats()
+        self._cloud_last = datetime.now().strftime("%H:%M")
+        self._set_cloud(False, "")
+
+    def final_sync(self):
+        """On quit: send what is still pending, briefly, so the other computer sees today's work."""
+        if self._client is None or not cloud.pending_count(self._db):
+            return
+        self._client.timeout = 5
+        try:
+            cloud.push(self._db, self._client, self._cfg)
+        except Exception:  # offline or logged out: it goes up on the next start
+            pass
 
     # --- Settings -------------------------------------------------------
     def _setting(key, kind, notify, to_qml=lambda v: v):  # noqa: N805
@@ -623,7 +759,7 @@ class Backend(QObject):
             "field_items": {str(f): v for f, v in (card.get("field_items") or {}).items() if v in cards.ITEMS},
             "voice": str(card.get("voice") or cards.DEFAULT_VOICE),
         }
-        config.save(self._cfg)
+        self._save_config()
         self.settingsChanged.emit()
         self.checkAnki()
         if self._anki_version:

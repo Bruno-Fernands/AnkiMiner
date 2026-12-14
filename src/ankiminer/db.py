@@ -1,7 +1,8 @@
 import json
 import os
 import sqlite3
-from datetime import date, timedelta
+import uuid
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 DB_PATH = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "ankiminer" / "ankiminer.db"
@@ -67,6 +68,17 @@ CREATE TABLE IF NOT EXISTS media (
     segments TEXT NOT NULL DEFAULT '',  -- JSON [[start, [words]]] of the last analysed subtitle
     last_opened TEXT NOT NULL
 );
+-- account sync (cloud.py): items edited here and not sent yet, and the sync cursor
+CREATE TABLE IF NOT EXISTS sync_pending (
+    collection TEXT NOT NULL,
+    key TEXT NOT NULL,
+    updated_at TEXT NOT NULL,  -- UTC, when the edit happened; decides conflicts on the server
+    PRIMARY KEY (collection, key)
+);
+CREATE TABLE IF NOT EXISTS sync_state (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -99,6 +111,23 @@ def _migrate(con: sqlite3.Connection) -> None:
                     FROM anki_words_old;
                 DROP TABLE anki_words_old;
             """)
+        # sessions and cards need an id that is the same on every computer
+        for table in ("watch_sessions", "cards"):
+            if "uid" not in {row[1] for row in con.execute(f"PRAGMA table_info({table})")}:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN uid TEXT")
+                con.execute(f"UPDATE {table} SET uid = lower(hex(randomblob(16))) WHERE uid IS NULL")
+            con.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {table}_uid ON {table} (uid)")
+
+
+def _mark(con: sqlite3.Connection, collection: str, key: str) -> None:
+    """Queues an item for the next sync push (inside the caller's transaction)."""
+    con.execute("INSERT OR REPLACE INTO sync_pending (collection, key, updated_at) VALUES (?, ?, ?)",
+                (collection, key, datetime.now(UTC).isoformat(timespec="milliseconds")))
+
+
+def mark_pending(con: sqlite3.Connection, collection: str, key: str) -> None:
+    with con:
+        _mark(con, collection, key)
 
 
 def replace_anki_words(con: sqlite3.Connection, words: dict[str, tuple[str, int]]) -> None:
@@ -123,21 +152,28 @@ def set_override(con: sqlite3.Connection, word: str, status: str) -> None:
         raise ValueError(status)
     with con:
         con.execute("INSERT OR REPLACE INTO word_overrides (word, status) VALUES (?, ?)", (word, status))
+        _mark(con, "word_status", word)
 
 
 def clear_override(con: sqlite3.Connection, word: str) -> None:
     with con:
         con.execute("DELETE FROM word_overrides WHERE word = ?", (word,))
+        _mark(con, "word_status", word)
 
 
 def add_card(con: sqlite3.Connection, created_at: str, word: str, note_id: int) -> None:
     with con:
-        con.execute("INSERT INTO cards (created_at, word, anki_note_id) VALUES (?, ?, ?)", (created_at, word, note_id))
+        uid = uuid.uuid4().hex
+        con.execute("INSERT INTO cards (uid, created_at, word, anki_note_id) VALUES (?, ?, ?, ?)",
+                    (uid, created_at, word, note_id))
+        _mark(con, "card", uid)
 
 
 def add_watch_session(con: sqlite3.Connection, started_at: str, seconds: float) -> None:
     with con:
-        con.execute("INSERT INTO watch_sessions (started_at, seconds) VALUES (?, ?)", (started_at, seconds))
+        uid = uuid.uuid4().hex
+        con.execute("INSERT INTO watch_sessions (uid, started_at, seconds) VALUES (?, ?, ?)", (uid, started_at, seconds))
+        _mark(con, "watch_session", uid)
 
 
 def open_media(con: sqlite3.Connection, key: str, kind: str, title: str, opened_at: str) -> None:
@@ -145,6 +181,7 @@ def open_media(con: sqlite3.Connection, key: str, kind: str, title: str, opened_
         con.execute("""INSERT INTO media (key, kind, title, last_opened) VALUES (?, ?, ?, ?)
                        ON CONFLICT (key) DO UPDATE SET title = excluded.title, last_opened = excluded.last_opened""",
                     (key, kind, title, opened_at))
+        _mark(con, "media", key)
 
 
 def update_media(con: sqlite3.Connection, key: str, **values) -> None:
@@ -154,6 +191,8 @@ def update_media(con: sqlite3.Connection, key: str, **values) -> None:
     if values:
         with con:
             con.execute(f"UPDATE media SET {', '.join(f'{k} = ?' for k in values)} WHERE key = ?", (*values.values(), key))
+            if values.keys() & {"position", "duration"}:  # thumbnail and segments stay on this computer
+                _mark(con, "media", key)
 
 
 def list_media(con: sqlite3.Connection) -> list[dict]:
@@ -167,6 +206,7 @@ def list_media(con: sqlite3.Connection) -> list[dict]:
 def remove_media(con: sqlite3.Connection, key: str) -> None:
     with con:
         con.execute("DELETE FROM media WHERE key = ?", (key,))
+        _mark(con, "media", key)
 
 
 def activity(con: sqlite3.Connection, today: date, days: int) -> list[dict]:

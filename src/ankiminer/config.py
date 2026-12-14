@@ -12,6 +12,8 @@ DEFAULTS = {
     "theme": "grafite",  # a file name from themes/ or the user's theme folder
     # field_items: {Anki field: cards.ITEMS item}; voice: edge-tts voice of the word audio
     "card": {"note_type": "", "deck": "", "field_items": {}, "voice": "zh-CN-XiaoxiaoNeural"},
+    # sync server account; the login token lives in the system keyring, not here
+    "account": {"server": "", "username": "", "active": False},
 }
 
 

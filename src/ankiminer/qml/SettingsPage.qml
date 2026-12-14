@@ -92,7 +92,7 @@ Item {
             Layout.topMargin: 18
             spacing: 4
             Repeater {
-                model: ["Anki", "Cartas", "Dicionários", "Aparência"]
+                model: ["Anki", "Cartas", "Dicionários", "Aparência", "Conta"]
                 Item {
                     required property string modelData
                     required property int index
@@ -364,6 +364,98 @@ Item {
                     Hint {
                         Layout.topMargin: 8
                         text: "Para criar um tema, copie um dos arquivos de src/ankiminer/themes/ para ~/.config/ankiminer/themes/ com outro nome e mude as cores. Ele aparece aqui na próxima vez que abrir o programa."
+                    }
+                    Item { Layout.preferredHeight: 24 }
+                }
+            }
+
+            // --- Account ----------------------------------------------------------
+            ScrollView {
+                id: accountTab
+                contentWidth: availableWidth
+                property bool registering: false
+                function submit() {
+                    if (registering)
+                        backend.accountRegister(serverField.text, inviteField.text, userField.text, passwordField.text)
+                    else
+                        backend.accountLogin(serverField.text, userField.text, passwordField.text)
+                }
+                Connections {
+                    target: backend
+                    function onAccountChanged() { if (backend.accountLoggedIn) passwordField.text = "" }
+                }
+                ColumnLayout {
+                    x: 32; width: Math.min(parent.width - 64, 480)
+                    spacing: 10
+                    Hint {
+                        Layout.topMargin: 22
+                        text: "Com uma conta, o status das palavras, o histórico, as cartas criadas, a biblioteca e as preferências ficam iguais em todos os seus computadores. O programa continua funcionando sem internet."
+                    }
+
+                    // logged in
+                    Card {
+                        visible: backend.accountLoggedIn
+                        Layout.fillWidth: true
+                        implicitHeight: loggedColumn.implicitHeight + 32
+                        ColumnLayout {
+                            id: loggedColumn
+                            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16 }
+                            spacing: 4
+                            Text { text: "Conectado como " + backend.accountUser; color: Theme.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
+                            Text { text: backend.accountServer; color: Theme.muted; font.pixelSize: 13 }
+                            Text {
+                                text: backend.cloudBusy ? "Sincronizando…"
+                                    : backend.cloudLastSync ? "Última sincronização às " + backend.cloudLastSync
+                                    : "Sincroniza sozinho a cada 2 minutos"
+                                color: Theme.faint; font.pixelSize: 13; Layout.topMargin: 6
+                            }
+                            RowLayout {
+                                Layout.topMargin: 10
+                                spacing: 8
+                                AppButton { iconName: "sync"; text: "Sincronizar agora"; enabled: !backend.cloudBusy; onClicked: backend.cloudSync() }
+                                AppButton { kind: "ghost"; text: "Sair da conta"; onClicked: backend.accountLogout() }
+                            }
+                        }
+                    }
+
+                    // logged out
+                    ColumnLayout {
+                        visible: !backend.accountLoggedIn
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Heading { text: accountTab.registering ? "Criar conta" : "Entrar" }
+                        AppField { id: serverField; Layout.fillWidth: true; iconName: "link"; placeholderText: "Servidor (https://…)"
+                                   text: backend.accountServer; onAccepted: userField.forceActiveFocus() }
+                        AppField { id: inviteField; visible: accountTab.registering; Layout.fillWidth: true
+                                   placeholderText: "Código de convite"; onAccepted: userField.forceActiveFocus() }
+                        AppField { id: userField; Layout.fillWidth: true; placeholderText: "Usuário"
+                                   text: backend.accountUser; onAccepted: passwordField.forceActiveFocus() }
+                        AppField { id: passwordField; Layout.fillWidth: true; placeholderText: "Senha"
+                                   echoMode: TextInput.Password; onAccepted: accountTab.submit() }
+                        RowLayout {
+                            spacing: 8
+                            AppButton {
+                                kind: "primary"
+                                text: accountTab.registering ? "Criar conta" : "Entrar"
+                                enabled: !backend.cloudBusy && serverField.text && userField.text && passwordField.text
+                                         && (!accountTab.registering || inviteField.text)
+                                onClicked: accountTab.submit()
+                            }
+                            AppButton {
+                                kind: "ghost"
+                                text: accountTab.registering ? "Já tenho conta" : "Tenho um convite"
+                                onClicked: accountTab.registering = !accountTab.registering
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: backend.cloudMessage !== "" && !backend.cloudBusy
+                        text: backend.cloudMessage
+                        color: Theme.unknown
+                        font.pixelSize: 13
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
                     }
                     Item { Layout.preferredHeight: 24 }
                 }

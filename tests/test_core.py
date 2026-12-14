@@ -308,4 +308,107 @@ days = db.activity(con, date(2026, 12, 14), 3)
 assert days == [{"date": "2026-12-12", "seconds": 0.0, "cards": 0}, {"date": "2026-12-13", "seconds": 900, "cards": 0},
                 {"date": "2026-12-14", "seconds": 0.0, "cards": 1}], days
 
+# account sync: two computers through an in-memory server with the real server's rules
+from datetime import UTC, datetime as _dt
+
+from ankiminer import cloud
+
+
+class FakeServer:
+    def __init__(self):
+        self.records, self.seq = {}, 0
+
+    def push(self, changes):
+        for c in changes:
+            key = (c["collection"], c["key"])
+            old = self.records.get(key)
+            if old is None or _dt.fromisoformat(old["updated_at"]) < _dt.fromisoformat(c["updated_at"]):
+                self.seq += 1
+                self.records[key] = {**c, "seq": self.seq}
+        return {"accepted": 0, "seq": self.seq}
+
+    def pull(self, since):
+        rows = sorted((r for r in self.records.values() if r["seq"] > since), key=lambda r: r["seq"])[:2]  # small pages
+        return {"changes": rows, "next": rows[-1]["seq"] if rows else since,
+                "more": any(r["seq"] > (rows[-1]["seq"] if rows else since) for r in self.records.values()),
+                "server_seq": self.seq}
+
+
+server = FakeServer()
+pc_a, pc_b = db.connect(Path(":memory:")), db.connect(Path(":memory:"))
+cfg_a, cfg_b = config.load(Path("/nonexistent")), config.load(Path("/nonexistent"))
+cfg_a = {**cfg_a, "theme": "papel"}
+
+db.set_override(pc_a, "觉得", "known")
+db.add_card(pc_a, "2026-12-14T21:03:00", "觉得", 42)
+db.add_watch_session(pc_a, "2026-12-14T20:00:00", 600)
+db.open_media(pc_a, "/videos/long.mp4", "file", "long", "2026-12-14T20:00:00")
+db.update_media(pc_a, "/videos/long.mp4", position=22.5, duration=62, thumbnail="/x.jpg")
+db.set_override(pc_b, "觉得", "unknown")  # an old mark on B, made before B had an account
+db.set_override(pc_b, "太", "learning")
+
+for con in (pc_a, pc_b):
+    con.execute("DELETE FROM sync_pending")  # as if made before the account existed
+    con.commit()
+cloud.start_over(pc_a)  # A logs in first
+assert cloud.sync(pc_a, server, cfg_a) == set()  # nothing on the server yet
+assert len(server.records) == 4 + len(cloud.SYNCED_SETTINGS)
+cloud.start_over(pc_b)  # then B
+touched = cloud.sync(pc_b, server, cfg_b)
+assert touched == {"word_status", "card", "watch_session", "media", "setting"}, touched
+assert db.word_overrides(pc_b) == {"觉得": "known", "太": "learning"}  # server's copy beat B's unsent old mark
+assert pc_b.execute("SELECT created_at, word, anki_note_id FROM cards").fetchall() == [("2026-12-14T21:03:00", "觉得", 42)]
+assert pc_b.execute("SELECT started_at, seconds FROM watch_sessions").fetchall() == [("2026-12-14T20:00:00", 600)]
+assert pc_b.execute("SELECT position, thumbnail FROM media").fetchall() == [(22.5, "")]  # thumbnails stay local
+assert cfg_b["theme"] == "papel"
+assert cloud.pending_count(pc_b) == 0
+cloud.sync(pc_a, server, cfg_a)
+assert db.word_overrides(pc_a) == {"觉得": "known", "太": "learning"}
+
+# newest edit wins, whoever syncs last; deletions travel
+db.set_override(pc_a, "你", "unknown")
+db.set_override(pc_b, "你", "known")  # later
+db.clear_override(pc_b, "太")
+cloud.sync(pc_b, server, cfg_b)
+cloud.sync(pc_a, server, cfg_a)
+assert db.word_overrides(pc_a) == {"觉得": "known", "你": "known"}, db.word_overrides(pc_a)
+cloud.sync(pc_b, server, cfg_b)
+assert db.word_overrides(pc_b) == {"觉得": "known", "你": "known"}
+
+# a newer unsent local edit is not overwritten by a pull
+db.set_override(pc_a, "觉得", "ignored")
+cloud.apply(pc_a, cfg_a, [{"collection": "word_status", "key": "觉得", "updated_at": "2000-01-01T00:00:00+00:00",
+                          "deleted": False, "data": {"status": "learning"}}])
+assert db.word_overrides(pc_a)["觉得"] == "ignored"
+
+# a server restored from an older backup gets everything again
+server_seq = server.seq
+cloud.sync(pc_a, server, cfg_a)
+server.records.clear()
+server.seq = 0
+cloud.sync(pc_a, server, cfg_a)  # notices since > server_seq and queues everything
+cloud.sync(pc_a, server, cfg_a)
+assert ("word_status", "觉得") in server.records and server_seq > 0
+
+# times: local naive <-> UTC
+assert cloud._local(cloud._utc("2026-12-14T21:03:00")) == "2026-12-14T21:03:00"
+for bad in ("http://example.com", "ftp://x", "example.com"):
+    try:
+        cloud.check_server(bad)
+        raise AssertionError(bad)
+    except cloud.CloudError:
+        pass
+assert cloud.check_server(" https://ankiminer.example.com/ ") == "https://ankiminer.example.com"
+assert cloud.check_server("http://localhost:8100") == "http://localhost:8100"
+
+# the uid migration: an old database gets ids on its existing rows
+with tempfile.TemporaryDirectory() as tmp:
+    old = sqlite3.connect(Path(tmp) / "old.db")
+    old.executescript("CREATE TABLE cards (id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, word TEXT NOT NULL, "
+                      "anki_note_id INTEGER); INSERT INTO cards (created_at, word) VALUES ('2026-01-01T00:00:00', '好');")
+    old.commit()
+    old.close()
+    migrated = db.connect(Path(tmp) / "old.db")
+    assert len(migrated.execute("SELECT uid FROM cards").fetchone()[0]) == 32
+
 print("ok")
