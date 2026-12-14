@@ -20,6 +20,8 @@ Popup {
     property real centerX: 0  // where the click was, in the popup parent's coordinates
     property real anchorTop: 0  // top of the subtitle; mapToItem isn't reactive, so it is measured on each show()
     readonly property string displayed: displaySentence.substring(start, end)
+    // dictionary words inside the selection, explained when the selection itself isn't in any dictionary
+    readonly property var parts: alternatives.filter(a => a.start >= start && a.end <= end && a.end - a.start < end - start)
     readonly property var info: {
         backend.statusRevision
         backend.dictionaries
@@ -29,11 +31,14 @@ Popup {
     function show(displayText, simplifiedSentence, clickedWord, clickedStart, clickedEnd, mouseX) {
         displaySentence = displayText
         sentence = simplifiedSentence
-        alternatives = backend.wordsAround(simplifiedSentence, displayText, clickedStart, clickedEnd)
         const clicked = { word: clickedWord, start: clickedStart, end: clickedEnd }
-        // jieba produced a non-word (e.g. 会上): show the best dictionary word instead
-        const known = backend.lookup(clickedWord, displayText.substring(clickedStart, clickedEnd)).dictionaries.length
-        select(known || !alternatives.length ? clicked : alternatives[0])
+        const around = backend.wordsAround(simplifiedSentence, displayText, clickedStart, clickedEnd)
+        // always offer the clicked word itself, even when no dictionary has it: it is what the subtitle
+        // colours, so it must be selectable to set its status
+        if (!around.some(a => a.start === clickedStart && a.end === clickedEnd))
+            around.unshift(clicked)
+        alternatives = around
+        select(clicked)
         const p = anchorItem.mapToItem(parent, mouseX, 0)
         centerX = p.x
         anchorTop = p.y
@@ -115,8 +120,38 @@ Popup {
             }
             Label {
                 visible: popup.info.dictionaries.length === 0
-                text: "Não está em nenhum dicionário ativo."
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: "Não está em nenhum dicionário ativo." + (popup.parts.length ? " Partes:" : "")
                 opacity: 0.7
+            }
+
+            Repeater {
+                model: popup.info.dictionaries.length === 0 ? popup.parts : []
+                RowLayout {
+                    id: part
+                    required property var modelData
+                    // a character often has several readings (说 shuì / shuō): show a few, briefly
+                    readonly property var entries: {
+                        backend.dictionaries
+                        const groups = backend.lookup(modelData.word, popup.displaySentence.substring(modelData.start, modelData.end)).dictionaries
+                        return groups.length ? groups[0].entries.slice(0, 3) : []
+                    }
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Label {
+                        text: popup.displaySentence.substring(part.modelData.start, part.modelData.end)
+                        font.pixelSize: 22
+                        Layout.alignment: Qt.AlignTop
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        textFormat: Text.StyledText
+                        text: part.entries.map(e => '<font color="' + Material.accent + '">' + e.reading + "</font> "
+                                                       + e.definitions.slice(0, 2).join("; ")).join("<br>")
+                    }
+                }
             }
 
             Repeater {
