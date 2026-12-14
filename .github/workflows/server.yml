@@ -1,0 +1,63 @@
+# Sync server: tests on every change to server/, and an image on ghcr.io for each server-v* tag.
+name: server
+
+on:
+  push:
+    branches: [master]
+    paths: ["server/**", ".github/workflows/server.yml"]
+    tags: ["server-v*"]  # tags ignore the paths filter
+  pull_request:
+    paths: ["server/**", ".github/workflows/server.yml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ankiminer
+          POSTGRES_PASSWORD: ankiminer
+          POSTGRES_DB: ankiminer
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U ankiminer" --health-interval 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run pytest -q
+        env:
+          TEST_ADMIN_URL: postgresql://ankiminer:ankiminer@localhost:5432/ankiminer
+
+  image:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/server-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/bruno-fernands/ankiminer-server
+          tags: |
+            type=match,pattern=server-v(.*),group=1
+            type=raw,value=latest
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: server
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
