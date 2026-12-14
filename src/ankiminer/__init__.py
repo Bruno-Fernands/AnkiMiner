@@ -3,7 +3,7 @@ import signal
 import sys
 from pathlib import Path
 
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QFontDatabase, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -20,6 +20,8 @@ def main() -> None:
     os.environ.setdefault("QSG_RENDER_LOOP", "basic")
     app = QGuiApplication(sys.argv)
     app.setApplicationName("AnkiMiner")
+    for font in (Path(__file__).parent / "fonts").glob("*.ttf"):  # Inter for the interface; CJK fonts come from the system
+        QFontDatabase.addApplicationFont(str(font))
     QQuickStyle.setStyle("Material")
 
     backend = Backend()

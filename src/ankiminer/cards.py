@@ -51,9 +51,9 @@ def word_audio(text: str, voice: str = DEFAULT_VOICE) -> bytes:
     return data
 
 
-def screenshot(video: str, at: float, width: int = 640) -> bytes:
-    return _ffmpeg(["-ss", f"{at:.3f}", "-i", video, "-frames:v", "1", "-vf", f"scale='min({width},iw)':-2",
-                    "-c:v", "libwebp", "-quality", "80", "-f", "webp", "-"])
+def screenshot(video: str, at: float, width: int = 640, jpeg: bool = False) -> bytes:
+    encode = ["-c:v", "mjpeg", "-q:v", "4", "-f", "image2"] if jpeg else ["-c:v", "libwebp", "-quality", "80", "-f", "webp"]
+    return _ffmpeg(["-ss", f"{at:.3f}", "-i", video, "-frames:v", "1", "-vf", f"scale='min({width},iw)':-2", *encode, "-"])
 
 
 def definition_html(groups: list[dict]) -> str:

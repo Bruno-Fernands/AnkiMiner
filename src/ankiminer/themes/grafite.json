@@ -1,0 +1,13 @@
+{
+  "name": "Grafite",
+  "order": 1,
+  "dark": true,
+  "colors": {
+    "bg": "#0e0f11", "side": "#0b0c0e", "surface": "#16171a", "surface2": "#1e1f23", "line": "#26272c",
+    "ink": "#ececef", "muted": "#8b8d96", "faint": "#5d5f68",
+    "accent": "#3fcf9a", "accentInk": "#06140f",
+    "unknown": "#ff6b6b", "learning": "#f4c74e", "known": "#ececef"
+  },
+  "radius": 10,
+  "fonts": { "ui": "Inter Variable", "han": "Noto Sans CJK SC", "heading": "Inter Variable", "headingWeight": 600 }
+}

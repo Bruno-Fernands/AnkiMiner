@@ -269,4 +269,43 @@ info = {"subtitles": {
 assert youtube.chinese_subtitles(info) == [("zh-Hans", "s", "srt"), ("zh-TW", "tw", "vtt")]
 assert youtube.chinese_subtitles({}) == []
 
+# --- themes
+from ankiminer import themes
+
+with tempfile.TemporaryDirectory() as d:
+    user = Path(d)
+    builtin = themes.load_all(user)
+    assert list(builtin)[:3] == ["grafite", "papel", "noite"] and builtin["papel"]["dark"] is False
+    good = json.loads((themes.BUILTIN_DIR / "noite.json").read_text())
+    good["name"], good["order"] = "Meu tema", 5
+    (user / "meu.json").write_text(json.dumps(good))
+    (user / "quebrado.json").write_text('{"colors": {"bg": "#000"}}')  # missing colours: skipped
+    (user / "lixo.json").write_text("not json")
+    loaded = themes.load_all(user)
+    assert "meu" in loaded and "quebrado" not in loaded and "lixo" not in loaded
+    assert list(loaded).index("meu") == 3 and loaded["meu"]["fonts"]["han"] == "Noto Sans CJK SC"
+
+# --- library and activity
+from datetime import date
+
+con = db.connect(Path(":memory:"))
+db.open_media(con, "/v/a.mkv", "file", "a", "2026-12-01T10:00:00")
+db.open_media(con, "https://youtu.be/x", "youtube", "X", "2026-12-02T10:00:00")
+db.update_media(con, "/v/a.mkv", position=12.5, duration=100.0, segments=[[1.0, ["你好"]]], bogus=1)
+db.open_media(con, "/v/a.mkv", "file", "a2", "2026-12-03T10:00:00")  # reopening keeps progress, moves to the top
+media = db.list_media(con)
+assert [m["key"] for m in media] == ["/v/a.mkv", "https://youtu.be/x"]
+assert media[0]["title"] == "a2" and media[0]["position"] == 12.5 and media[0]["segments"] == [[1.0, ["你好"]]]
+assert media[1]["segments"] is None
+db.remove_media(con, "https://youtu.be/x")
+assert len(db.list_media(con)) == 1
+
+db.add_watch_session(con, "2026-12-13T20:00:00", 600)
+db.add_watch_session(con, "2026-12-13T21:00:00", 300)
+db.add_watch_session(con, "2026-11-01T21:00:00", 999)  # before the window
+db.add_card(con, "2026-12-14T09:00:00", "你好", 1)
+days = db.activity(con, date(2026, 12, 14), 3)
+assert days == [{"date": "2026-12-12", "seconds": 0.0, "cards": 0}, {"date": "2026-12-13", "seconds": 900, "cards": 0},
+                {"date": "2026-12-14", "seconds": 0.0, "cards": 1}], days
+
 print("ok")

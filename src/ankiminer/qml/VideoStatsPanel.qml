@@ -1,15 +1,13 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-// Side panel: how much of this video's subtitles you already understand.
-Pane {
+// How much of this video's subtitles you already understand.
+ScrollView {
     id: panel
     required property var stats
     required property string message
     required property string script
-    required property var statusColors
     signal seekRequested(real seconds)
     signal nextOneUnknownRequested()
 
@@ -17,110 +15,102 @@ Pane {
         return whole ? Math.round(100 * part / whole) + "%" : "–"
     }
 
-    width: 320
-    padding: 16
-    Material.background: "#e624242b"
-    Material.elevation: 6
+    contentWidth: availableWidth
+    clip: true
 
-    ScrollView {
-        anchors.fill: parent
-        contentWidth: availableWidth
-        clip: true
+    component Heading: Text { color: Theme.muted; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 0.6; Layout.topMargin: 14 }
+
+    ColumnLayout {
+        x: 18; width: parent.width - 36
+        spacing: 6
+
+        Text {
+            visible: panel.message !== ""
+            Layout.topMargin: 16
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: Theme.muted
+            font.pixelSize: 13
+            text: panel.message
+        }
 
         ColumnLayout {
-            width: parent.width
+            visible: panel.stats.hasChinese === true
+            Layout.fillWidth: true
             spacing: 6
 
-            Label { text: "Este vídeo"; font.bold: true; font.pixelSize: 18 }
+            Text { Layout.topMargin: 16; text: Math.round(100 * (panel.stats.coverage || 0)) + "%"; color: Theme.ink
+                   font.family: Theme.fontHeading; font.pixelSize: 44; font.weight: Theme.headingWeight }
+            Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 13
+                   text: "das palavras faladas você já conhece (contando repetições)" }
+            Rectangle {
+                Layout.fillWidth: true
+                height: 6; radius: 3
+                color: Theme.surface2
+                Rectangle { height: parent.height; radius: 3; color: Theme.accent; width: parent.width * (panel.stats.coverage || 0) }
+            }
 
-            Label {
-                visible: panel.message !== ""
+            Heading { text: "PALAVRAS DIFERENTES · " + (panel.stats.uniqueWords || 0) }
+            Text {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                opacity: 0.7
-                text: panel.message
+                textFormat: Text.StyledText
+                font.pixelSize: 13
+                color: Theme.ink
+                text: '<font color="' + Theme.ink + '">' + (panel.stats.uniqueKnown || 0) + " conhecidas</font> · "
+                    + '<font color="' + Theme.learning + '">' + (panel.stats.uniqueLearning || 0) + " aprendendo</font> · "
+                    + '<font color="' + Theme.unknown + '">' + (panel.stats.uniqueUnknown || 0) + " desconhecidas</font>"
             }
 
-            ColumnLayout {
-                visible: panel.stats.hasChinese === true
+            Heading { text: "FRASES" }
+            Text {
                 Layout.fillWidth: true
-                spacing: 6
-
-                Label {
-                    text: Math.round(100 * (panel.stats.coverage || 0)) + "%"
-                    font.pixelSize: 44
-                    font.bold: true
-                }
-                Label {
+                wrapMode: Text.Wrap
+                color: Theme.ink
+                font.pixelSize: 13
+                text: (panel.stats.comprehensibleLines || 0) + " de " + (panel.stats.lines || 0)
+                      + " sem palavra desconhecida (" + panel.percent(panel.stats.comprehensibleLines, panel.stats.lines) + ")"
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    opacity: 0.7
-                    text: "das palavras faladas você já conhece (contando repetições)"
+                    color: Theme.ink
+                    font.pixelSize: 13
+                    text: (panel.stats.oneUnknownLines || []).length + " com uma só desconhecida — boas para minerar"
                 }
-                ProgressBar { Layout.fillWidth: true; value: panel.stats.coverage || 0 }
-
-                Label { text: "Palavras diferentes: " + (panel.stats.uniqueWords || 0); Layout.topMargin: 10; font.bold: true }
-                Label {
-                    textFormat: Text.StyledText
-                    text: '<font color="' + panel.statusColors.known + '">' + (panel.stats.uniqueKnown || 0) + " conhecidas</font> · "
-                        + '<font color="' + panel.statusColors.learning + '">' + (panel.stats.uniqueLearning || 0) + " aprendendo</font> · "
-                        + '<font color="' + panel.statusColors.unknown + '">' + (panel.stats.uniqueUnknown || 0) + " desconhecidas</font>"
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                }
-
-                Label { text: "Frases"; Layout.topMargin: 10; font.bold: true }
-                Label {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    text: (panel.stats.comprehensibleLines || 0) + " de " + (panel.stats.lines || 0)
-                          + " sem palavra desconhecida (" + panel.percent(panel.stats.comprehensibleLines, panel.stats.lines) + ")"
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        text: (panel.stats.oneUnknownLines || []).length + " com uma só desconhecida — boas para minerar"
-                    }
-                    Button {
-                        text: "Próxima ▶"
-                        flat: true
-                        enabled: (panel.stats.oneUnknownLines || []).length > 0
-                        onClicked: panel.nextOneUnknownRequested()
-                        ToolTip.visible: hovered
-                        ToolTip.text: "Pular para a próxima frase com uma só desconhecida (tecla N)"
-                    }
-                }
-
-                Label {
-                    visible: (panel.stats.topUnknown || []).length > 0
-                    text: "Desconhecidas mais frequentes"
-                    Layout.topMargin: 10
-                    font.bold: true
-                }
-                Repeater {
-                    model: panel.stats.topUnknown || []
-                    ItemDelegate {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        topPadding: 2
-                        bottomPadding: 2
-                        contentItem: RowLayout {
-                            Label {
-                                text: backend.convertScript(modelData.word, panel.script)
-                                font.pixelSize: 20
-                                color: panel.statusColors.unknown
-                                Layout.fillWidth: true
-                            }
-                            Label { text: "×" + modelData.count; opacity: 0.7 }
-                        }
-                        onClicked: panel.seekRequested(modelData.firstAt)
-                        ToolTip.visible: hovered
-                        ToolTip.text: "Ir para a primeira vez que aparece"
-                    }
+                AppButton {
+                    text: "Próxima"
+                    shortcutHint: "N"
+                    implicitHeight: 32
+                    enabled: (panel.stats.oneUnknownLines || []).length > 0
+                    onClicked: panel.nextOneUnknownRequested()
                 }
             }
+
+            Heading { visible: (panel.stats.topUnknown || []).length > 0; text: "DESCONHECIDAS MAIS FREQUENTES" }
+            Repeater {
+                model: panel.stats.topUnknown || []
+                Rectangle {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: 34
+                    radius: 6
+                    color: wordHover.hovered ? Theme.surface2 : "transparent"
+                    RowLayout {
+                        anchors { fill: parent; leftMargin: 6; rightMargin: 6 }
+                        Text { text: backend.convertScript(modelData.word, panel.script); color: Theme.unknown
+                               font.family: Theme.hanFont(panel.script); font.pixelSize: 18; Layout.fillWidth: true }
+                        Text { text: modelData.count + "×"; color: Theme.faint; font.pixelSize: 12 }
+                    }
+                    HoverHandler { id: wordHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: panel.seekRequested(modelData.firstAt) }
+                    ToolTip.visible: wordHover.hovered
+                    ToolTip.text: "Ir para a primeira vez que aparece"
+                }
+            }
+            Item { Layout.preferredHeight: 16 }
         }
     }
 }

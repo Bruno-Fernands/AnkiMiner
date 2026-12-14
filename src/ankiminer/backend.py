@@ -1,12 +1,16 @@
+import hashlib
+import os
 import threading
-from datetime import datetime, timedelta
+from collections import Counter
+from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import opencc
 
 from PySide6.QtCore import Property, QByteArray, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
-from . import anki, cards, chinese, config, db, dictionary, video_stats, youtube
+from . import anki, cards, chinese, config, db, dictionary, themes, video_stats, youtube
 
 # s2t only swaps characters; the regional variants (s2twp...) would also swap vocabulary
 _SCRIPT_CONVERTERS = {"simplified": opencc.OpenCC("t2s"), "traditional": opencc.OpenCC("s2t")}
@@ -27,6 +31,8 @@ class Backend(QObject):
     noteTypesChanged = Signal()
     cardExportChanged = Signal()
     youtubeChanged = Signal()
+    themeChanged = Signal()
+    libraryChanged = Signal()
     youtubeReady = Signal("QVariantMap")  # youtube.resolve() result: open a player with it
     fieldsReady = Signal(str, list)  # note type, its field names
     _workerDone = Signal(object, object)  # (callback, result) from a worker thread, run on the UI thread
@@ -43,6 +49,10 @@ class Backend(QObject):
         self._decks: list[str] = []
         self._exporting = False
         self._export_message = ""
+        self._themes = themes.load_all()
+        self._library: list[dict] = []
+        self._library_unknown: list[dict] = []
+        self._video_lines: list[dict] = []
         self._youtube_busy = False
         self._youtube_message = ""
         self._dictionary_ready = False
@@ -54,7 +64,7 @@ class Backend(QObject):
         self._video_stats_message = ""
         self._analysis_id = 0  # ignore results of an analysis superseded by a newer track
         self._status_revision = 0
-        self._load_word_status()
+        self._load_word_status()  # also builds the library
 
         self._workerDone.connect(lambda callback, result: callback(result))
         self._net = QNetworkAccessManager(self)
@@ -273,6 +283,7 @@ class Backend(QObject):
         self.wordStatusChanged.emit()
         if self._video_segmented is not None:
             self._recompute_video_stats()
+        self._refresh_library()
 
     def _status(self, word: str) -> str:
         if not word:
@@ -321,11 +332,11 @@ class Backend(QObject):
         return dictionary.words_around(self._db, [sentence, displayed], start, end)
 
     # --- Video statistics ---------------------------------------------------
-    @Slot(QUrl, "QVariantMap")
-    def analyzeSubtitles(self, video: QUrl, track: dict):
+    @Slot(QUrl, "QVariantMap", str)
+    def analyzeSubtitles(self, video: QUrl, track: dict, media_key: str = ""):
         self._analysis_id += 1
         analysis_id = self._analysis_id
-        self._video_segmented, self._video_stats = None, {}
+        self._video_segmented, self._video_stats, self._video_lines = None, {}, []
         if not track:
             self._set_video_stats_message("Sem legenda para analisar.")
             return
@@ -335,7 +346,7 @@ class Backend(QObject):
         def work():
             lines = video_stats.load_lines(path, track)
             chinese.initialize()  # no-op once loaded
-            return video_stats.segment(lines, opencc.OpenCC("t2s").convert)  # own converter: other thread
+            return lines, video_stats.segment(lines, opencc.OpenCC("t2s").convert)  # own converter: other thread
 
         def done(result):
             if analysis_id != self._analysis_id:
@@ -343,7 +354,11 @@ class Backend(QObject):
             if isinstance(result, Exception):
                 self._set_video_stats_message(f"Não consegui ler a legenda: {result}")
                 return
-            self._video_segmented = result
+            lines, self._video_segmented = result
+            self._video_lines = [{"start": start, "text": text} for start, text in lines]
+            if media_key:
+                db.update_media(self._db, media_key, segments=self._video_segmented)
+                self._refresh_library()
             self._recompute_video_stats()
 
         self._in_background(work, done)
@@ -359,6 +374,7 @@ class Backend(QObject):
 
     videoStats = Property("QVariantMap", lambda self: self._video_stats, notify=videoStatsChanged)
     videoStatsMessage = Property(str, lambda self: self._video_stats_message, notify=videoStatsChanged)
+    videoLines = Property(list, lambda self: self._video_lines, notify=videoStatsChanged)  # transcript panel
 
     # --- Card export ------------------------------------------------------
     @Slot(str, str, int, int, "QVariantMap")
@@ -440,6 +456,7 @@ class Backend(QObject):
             self._set_youtube(False, "" if result["subtitles"] else
                               "Este vídeo não tem legenda em chinês no YouTube; dá para abrir uma no player (Legenda…).")
             result["subtitles"] = [QUrl.fromLocalFile(p).toString() for p in result["subtitles"]]
+            result["page"] = url  # the library keeps the page: stream URLs expire
             self.youtubeReady.emit(result)
 
         self._in_background(lambda: youtube.resolve(url), done)
@@ -451,7 +468,113 @@ class Backend(QObject):
     youtubeBusy = Property(bool, lambda self: self._youtube_busy, notify=youtubeChanged)
     youtubeMessage = Property(str, lambda self: self._youtube_message, notify=youtubeChanged)
 
+    # --- Library and activity ---------------------------------------------
+    @Slot(str, str, str, result=float)
+    def mediaOpened(self, key: str, kind: str, title: str) -> float:
+        """Returns where to resume, in seconds (0: from the start)."""
+        if not key:
+            return 0.0
+        saved = next((m for m in db.list_media(self._db) if m["key"] == key), None)
+        db.open_media(self._db, key, kind, title or Path(key).stem, datetime.now().isoformat(timespec="seconds"))
+        self._refresh_library()
+        if saved and 5 < saved["position"] < saved["duration"] - 10:
+            return saved["position"]
+        return 0.0
+
+    @Slot(str, float, float, str)
+    def mediaClosed(self, key: str, position: float, duration: float, frame_source: str):
+        """Saves where you stopped and grabs that frame as the library thumbnail."""
+        if not key:
+            return
+        db.update_media(self._db, key, position=position, duration=duration)
+        self._refresh_library()
+        if not frame_source:
+            return
+        thumb = Path(youtube.CACHE_DIR).parent / "thumbnails" / (hashlib.sha1(key.encode()).hexdigest()[:16] + ".jpg")
+
+        def work():
+            data = cards.screenshot(frame_source, max(0.0, position - 0.5), width=480, jpeg=True)
+            thumb.parent.mkdir(parents=True, exist_ok=True)
+            thumb.write_bytes(data)
+            return str(thumb)
+
+        def done(result):
+            if not isinstance(result, Exception):  # no thumbnail is fine: the card shows the title
+                db.update_media(self._db, key, thumbnail=result)
+                self._refresh_library()
+
+        self._in_background(work, done)
+
+    @Slot(str)
+    def removeMedia(self, key: str):
+        db.remove_media(self._db, key)
+        self._refresh_library()
+
+    def _refresh_library(self):
+        """Coverage and i+1 of every video with today's word statuses, and its unknown words across all."""
+        library, unknown = [], Counter()
+        for m in db.list_media(self._db):
+            stats = video_stats.compute(m["segments"], self._status) if m["segments"] else {"hasChinese": False}
+            if stats["hasChinese"]:
+                unknown.update({w["word"]: w["count"] for w in stats["topUnknown"]})
+            mtime = os.path.getmtime(m["thumbnail"]) if m["thumbnail"] and os.path.exists(m["thumbnail"]) else 0
+            library.append({
+                **{k: v for k, v in m.items() if k != "segments"},
+                "thumbnail": QUrl.fromLocalFile(m["thumbnail"]).toString() + f"?v={mtime:.0f}" if mtime else "",
+                "hasChinese": stats["hasChinese"],
+                "coverage": stats.get("coverage", 0),
+                "learningShare": stats.get("uniqueLearning", 0) / max(1, stats.get("uniqueWords", 0)),
+                "oneUnknown": len(stats.get("oneUnknownLines", [])),
+            })
+        self._library = library
+        self._library_unknown = [{"word": w, "count": n, "pinyin": self.pinyin(w)} for w, n in unknown.most_common(8)]
+        self.libraryChanged.emit()
+
+    library = Property(list, lambda self: self._library, notify=libraryChanged)
+    libraryUnknown = Property(list, lambda self: self._library_unknown, notify=libraryChanged)
+
+    @Slot(result="QVariantMap")
+    def activity(self) -> dict:
+        """Heatmap of the last 26 weeks (columns from Monday) and this week's totals."""
+        today = date.today()
+        days = db.activity(self._db, today, 7 * 25 + today.weekday() + 1)
+        week = days[-(today.weekday() + 1):]
+        streak = 0
+        for d in reversed(days if days[-1]["seconds"] or days[-1]["cards"] else days[:-1]):  # today may be still empty
+            if not (d["seconds"] or d["cards"]):
+                break
+            streak += 1
+        return {"days": days, "weekSeconds": sum(d["seconds"] for d in week), "weekCards": sum(d["cards"] for d in week),
+                "totalSeconds": sum(d["seconds"] for d in days), "totalCards": sum(d["cards"] for d in days),
+                "streak": streak}
+
+    # --- Themes -----------------------------------------------------------
+    def _theme_get(self) -> dict:
+        return self._themes.get(self._cfg["theme"]) or self._themes[themes.DEFAULT]
+
+    theme = Property("QVariantMap", _theme_get, notify=themeChanged)
+    themeList = Property(list, lambda self: list(self._themes.values()), notify=themeChanged)
+
+    @Slot(str)
+    def setTheme(self, theme_id: str):
+        if theme_id in self._themes:
+            self._cfg["theme"] = theme_id
+            config.save(self._cfg)
+            self.themeChanged.emit()
+
     # --- Player -----------------------------------------------------------
+    @Slot(str, result=str)
+    def sentencePinyin(self, text: str) -> str:
+        if not text or not self._dictionary_ready:
+            return ""
+        return chinese.sentence_pinyin(self.tokenize(text)["tokens"], self._reading_of)
+
+    @Slot(bool)
+    def setShowPinyin(self, show: bool):
+        self._cfg["show_pinyin"] = show
+        config.save(self._cfg)
+        self.settingsChanged.emit()
+
     @Slot(str, str, result=str)
     def convertScript(self, text: str, script: str) -> str:
         converter = _SCRIPT_CONVERTERS.get(script)
@@ -480,6 +603,7 @@ class Backend(QObject):
     ankiNoteFields = _setting("anki_note_fields", list, settingsChanged)
     knownIntervalDays = _setting("known_interval_days", int, settingsChanged)
     subtitleScript = _setting("subtitle_script", str, settingsChanged)
+    showPinyin = _setting("show_pinyin", bool, settingsChanged)
     cardSettings = _setting("card", "QVariantMap", settingsChanged)
     del _setting
 

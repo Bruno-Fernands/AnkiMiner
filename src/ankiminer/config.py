@@ -8,6 +8,8 @@ DEFAULTS = {
     "anki_note_fields": [],  # [{"note_type": "HSK", "field": "Simplified"}]: where the words live in Anki
     "known_interval_days": 21,
     "subtitle_script": "original",  # original | simplified | traditional
+    "show_pinyin": False,  # pinyin line above the subtitle
+    "theme": "grafite",  # a file name from themes/ or the user's theme folder
     # field_items: {Anki field: cards.ITEMS item}; voice: edge-tts voice of the word audio
     "card": {"note_type": "", "deck": "", "field_items": {}, "voice": "zh-CN-XiaoxiaoNeural"},
 }

@@ -1,14 +1,11 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 // Dictionary card for a clicked subtitle word.
 Popup {
     id: popup
     required property string script
-    required property var statusNames
-    required property var statusColors
     required property Item anchorItem
     signal exportRequested()
 
@@ -52,13 +49,26 @@ Popup {
         end = w.end
     }
 
-    width: Math.min(480, parent.width - 16)
+    width: Math.min(460, parent.width - 16)
     height: Math.min(implicitHeight, anchorTop - 20)
     x: Math.max(8, Math.min(parent.width - width - 8, centerX - width / 2))
     y: Math.max(8, anchorTop - height - 12)  // just above the subtitle
-    padding: 16
-    Material.elevation: 8
-    Material.roundedScale: Material.MediumScale
+    padding: 18
+    topPadding: 16
+
+    background: Rectangle {
+        color: Theme.surface
+        border.color: Theme.line
+        radius: Theme.radius + 4
+        Rectangle {  // soft shadow
+            z: -1
+            anchors { fill: parent; margins: -1; topMargin: 4 }
+            radius: parent.radius
+            color: "#40000000"
+        }
+    }
+
+    component Muted: Text { color: Theme.muted; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true }
 
     contentItem: ScrollView {
         contentWidth: availableWidth
@@ -66,36 +76,35 @@ Popup {
 
         ColumnLayout {
             width: parent.width
-            spacing: 8
+            spacing: 10
 
             RowLayout {
                 Layout.fillWidth: true
+                spacing: 12
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 0
-                    Label {
-                        text: popup.displayed
-                        font.pixelSize: 40
-                        font.family: popup.script === "traditional" ? "Noto Sans CJK TC" : "Noto Sans CJK SC"
-                    }
-                    Label {
-                        text: backend.pinyin(popup.word)
-                        color: Material.accent
-                        font.pixelSize: 18
-                        visible: text !== ""
-                    }
+                    Text { text: popup.displayed; color: Theme.ink; font.pixelSize: 42; font.family: Theme.hanFont(popup.script) }
+                    Text { text: backend.pinyin(popup.word); visible: text !== ""; color: Theme.accent; font.pixelSize: 17 }
                 }
-                Button {
-                    text: "Criar carta (E)"
+                Item { Layout.fillWidth: true }  // pushes status and button to the right
+                Rectangle {  // status
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 10
+                        visible: popup.info.status !== "none"
+                        implicitWidth: statusText.implicitWidth + 18; implicitHeight: 22; radius: 11
+                        color: Theme.alpha(Theme.status[popup.info.status] || Theme.ink, 0.13)
+                        Text { id: statusText; anchors.centerIn: parent; text: Theme.statusNames[popup.info.status] || ""
+                               color: Theme.status[popup.info.status] || Theme.ink; font.pixelSize: 12; font.weight: Font.DemiBold }
+                    }
+                AppButton {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 4
+                    kind: "primary"
+                    text: "Criar carta"
+                    shortcutHint: "E"
                     enabled: !backend.exportingCard
-                    highlighted: true
-                    font.pixelSize: 12
                     onClicked: popup.exportRequested()
-                }
-                Label {
-                    text: popup.statusNames[popup.info.status] || ""
-                    color: popup.statusColors[popup.info.status] || "white"
-                    font.bold: true
                 }
             }
 
@@ -105,44 +114,55 @@ Popup {
                 visible: popup.info.frequencies.length > 0
                 Repeater {
                     model: popup.info.frequencies
-                    Label {
+                    Rectangle {
                         required property var modelData
-                        text: modelData.dictionary + "  <b>" + modelData.display + "</b>"
-                        textFormat: Text.StyledText
-                        font.pixelSize: 12
-                        leftPadding: 8; rightPadding: 8; topPadding: 3; bottomPadding: 3
-                        background: Rectangle { color: "#33ffffff"; radius: height / 2 }
+                        width: freqText.implicitWidth + 16; height: 22; radius: 6
+                        color: Theme.surface2
+                        Text { id: freqText; anchors.centerIn: parent; textFormat: Text.StyledText; font.pixelSize: 12; color: Theme.muted
+                               text: modelData.dictionary + "  <b><font color='" + Theme.ink + "'>" + modelData.display + "</font></b>" }
                     }
                 }
             }
 
-            RowLayout {
+            Rectangle {  // status picker: keys 1-4
                 Layout.fillWidth: true
-                                spacing: 4
-                Repeater {
-                    model: ["known", "learning", "unknown", "ignored"]
-                    Button {
-                        required property string modelData
-                        required property int index
-                        Layout.fillWidth: true
-                        text: (index + 1) + " " + popup.statusNames[modelData]
-                        font.pixelSize: 12
-                        flat: popup.info.status !== modelData
-                        highlighted: popup.info.status === modelData
-                        onClicked: backend.setWordStatus(popup.word, modelData)
-                        ToolTip.visible: hovered
-                        ToolTip.text: "Tecla " + (index + 1) + " com o mouse sobre a palavra"
+                implicitHeight: 34
+                radius: Math.max(4, Theme.radius - 2)
+                color: "transparent"
+                border.color: Theme.line
+                clip: true
+                RowLayout {
+                    anchors.fill: parent
+                    spacing: 0
+                    Repeater {
+                        model: ["known", "learning", "unknown", "ignored"]
+                        Rectangle {
+                            required property string modelData
+                            required property int index
+                            readonly property bool on: popup.info.status === modelData
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            color: on ? Theme.alpha(Theme.status[modelData] === Theme.ink ? Theme.accent : Theme.status[modelData], 0.16)
+                                      : segHover.hovered ? Theme.alpha(Theme.ink, 0.05) : "transparent"
+                            Rectangle { visible: index > 0; width: 1; height: parent.height; color: Theme.line }
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 6
+                                Text { text: index + 1; color: Theme.faint; font.pixelSize: 11; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
+                                Text { text: Theme.statusNames[modelData]; font.pixelSize: 12; font.weight: on ? Font.DemiBold : Font.Normal
+                                       color: on ? (Theme.status[modelData] === Theme.ink ? Theme.accent : Theme.status[modelData]) : Theme.muted }
+                            }
+                            HoverHandler { id: segHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: backend.setWordStatus(popup.word, modelData) }
+                        }
                     }
                 }
             }
-            Label {
+
+            Muted {
                 visible: popup.info.dictionaries.length === 0
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
                 text: "Não está em nenhum dicionário ativo." + (popup.parts.length ? " Partes:" : "")
-                opacity: 0.7
             }
-
             Repeater {
                 model: popup.info.dictionaries.length === 0 ? popup.parts : []
                 RowLayout {
@@ -156,16 +176,15 @@ Popup {
                     }
                     Layout.fillWidth: true
                     spacing: 10
-                    Label {
-                        text: popup.displaySentence.substring(part.modelData.start, part.modelData.end)
-                        font.pixelSize: 22
-                        Layout.alignment: Qt.AlignTop
-                    }
-                    Label {
+                    Text { text: popup.displaySentence.substring(part.modelData.start, part.modelData.end); color: Theme.ink
+                           font.pixelSize: 22; font.family: Theme.hanFont(popup.script); Layout.alignment: Qt.AlignTop }
+                    Text {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         textFormat: Text.StyledText
-                        text: part.entries.map(e => '<font color="' + Material.accent + '">' + e.reading + "</font> "
+                        color: Theme.ink
+                        font.pixelSize: 13
+                        text: part.entries.map(e => '<font color="' + Theme.accent + '">' + e.reading + "</font> "
                                                        + e.definitions.slice(0, 2).join("; ")).join("<br>")
                     }
                 }
@@ -177,29 +196,22 @@ Popup {
                     id: group
                     required property var modelData
                     Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    spacing: 2
-                    Label {
-                        text: group.modelData.dictionary
-                        font.pixelSize: 11
-                        font.capitalization: Font.AllUppercase
-                        opacity: 0.6
-                    }
+                    spacing: 3
+                    Text { text: group.modelData.dictionary.toUpperCase(); color: Theme.faint; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 0.6 }
                     Repeater {
                         model: group.modelData.entries
                         ColumnLayout {
                             required property var modelData
                             Layout.fillWidth: true
-                            spacing: 0
-                            Label {
-                                text: modelData.reading + (modelData.alt ? "   " + modelData.alt : "")
-                                color: Material.accent
-                                font.pixelSize: 17
-                                visible: text !== ""
-                            }
-                            Label {
+                            spacing: 1
+                            Text { text: modelData.reading + (modelData.alt ? "   " + modelData.alt : ""); color: Theme.accent
+                                   font.pixelSize: 15; visible: text !== "" }
+                            Text {
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
+                                color: Theme.ink
+                                font.pixelSize: 14
+                                lineHeight: 1.1
                                 text: modelData.definitions.slice(0, 8).map((d, i) => (i + 1) + ". " + d).join("\n")
                             }
                         }
@@ -207,28 +219,25 @@ Popup {
                 }
             }
 
-            Label {
-                visible: otherWords.count > 0
-                text: "Outras palavras aqui"
-                opacity: 0.7
-                Layout.topMargin: 4
-            }
+            Muted { visible: otherWords.count > 0; text: "Outras palavras aqui"; Layout.topMargin: 2 }
             Flow {
                 Layout.fillWidth: true
-                spacing: 4
+                spacing: 6
                 Repeater {
                     id: otherWords
                     model: popup.alternatives.filter(a => a.start !== popup.start || a.end !== popup.end)
-                    Button {
+                    Rectangle {
                         required property var modelData
-                        text: popup.displaySentence.substring(modelData.start, modelData.end)
-                        font.pixelSize: 18
-                        flat: true
-                        onClicked: popup.select(modelData)
+                        width: altText.implicitWidth + 20; height: 34; radius: Math.max(4, Theme.radius - 2)
+                        color: altHover.hovered ? Theme.surface2 : "transparent"
+                        border.color: Theme.line
+                        Text { id: altText; anchors.centerIn: parent; color: Theme.ink; font.pixelSize: 17; font.family: Theme.hanFont(popup.script)
+                               text: popup.displaySentence.substring(modelData.start, modelData.end) }
+                        HoverHandler { id: altHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: popup.select(modelData) }
                     }
                 }
             }
-
         }
     }
 }

@@ -1,5 +1,7 @@
+import json
 import os
 import sqlite3
+from datetime import date, timedelta
 from pathlib import Path
 
 DB_PATH = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "ankiminer" / "ankiminer.db"
@@ -54,6 +56,17 @@ CREATE TABLE IF NOT EXISTS dict_frequencies (
     display TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS dict_frequencies_term ON dict_frequencies (term);
+-- videos (later texts) opened in the player: the library and "continue watching"
+CREATE TABLE IF NOT EXISTS media (
+    key TEXT PRIMARY KEY,  -- local path, or the page URL for YouTube
+    kind TEXT NOT NULL,  -- file | youtube
+    title TEXT NOT NULL,
+    position REAL NOT NULL DEFAULT 0,
+    duration REAL NOT NULL DEFAULT 0,
+    thumbnail TEXT NOT NULL DEFAULT '',
+    segments TEXT NOT NULL DEFAULT '',  -- JSON [[start, [words]]] of the last analysed subtitle
+    last_opened TEXT NOT NULL
+);
 """
 
 
@@ -125,6 +138,50 @@ def add_card(con: sqlite3.Connection, created_at: str, word: str, note_id: int) 
 def add_watch_session(con: sqlite3.Connection, started_at: str, seconds: float) -> None:
     with con:
         con.execute("INSERT INTO watch_sessions (started_at, seconds) VALUES (?, ?)", (started_at, seconds))
+
+
+def open_media(con: sqlite3.Connection, key: str, kind: str, title: str, opened_at: str) -> None:
+    with con:
+        con.execute("""INSERT INTO media (key, kind, title, last_opened) VALUES (?, ?, ?, ?)
+                       ON CONFLICT (key) DO UPDATE SET title = excluded.title, last_opened = excluded.last_opened""",
+                    (key, kind, title, opened_at))
+
+
+def update_media(con: sqlite3.Connection, key: str, **values) -> None:
+    """position, duration, thumbnail or segments (a list, stored as JSON)."""
+    allowed = {"position", "duration", "thumbnail", "segments"}
+    values = {k: json.dumps(v, ensure_ascii=False) if k == "segments" else v for k, v in values.items() if k in allowed}
+    if values:
+        with con:
+            con.execute(f"UPDATE media SET {', '.join(f'{k} = ?' for k in values)} WHERE key = ?", (*values.values(), key))
+
+
+def list_media(con: sqlite3.Connection) -> list[dict]:
+    rows = con.execute("SELECT key, kind, title, position, duration, thumbnail, segments, last_opened "
+                       "FROM media ORDER BY last_opened DESC").fetchall()
+    return [{"key": k, "kind": kind, "title": t, "position": p, "duration": d, "thumbnail": th,
+             "segments": json.loads(s) if s else None, "lastOpened": lo}
+            for k, kind, t, p, d, th, s, lo in rows]
+
+
+def remove_media(con: sqlite3.Connection, key: str) -> None:
+    with con:
+        con.execute("DELETE FROM media WHERE key = ?", (key,))
+
+
+def activity(con: sqlite3.Connection, today: date, days: int) -> list[dict]:
+    """One entry per day, oldest first: seconds watched and cards made."""
+    first = today - timedelta(days=days - 1)
+    per_day = {first + timedelta(days=i): {"seconds": 0.0, "cards": 0} for i in range(days)}
+    for day, seconds in con.execute("SELECT substr(started_at, 1, 10), SUM(seconds) FROM watch_sessions "
+                                    "WHERE started_at >= ? GROUP BY 1", (first.isoformat(),)):
+        if (d := date.fromisoformat(day)) in per_day:
+            per_day[d]["seconds"] = seconds
+    for day, n in con.execute("SELECT substr(created_at, 1, 10), COUNT(*) FROM cards WHERE created_at >= ? GROUP BY 1",
+                              (first.isoformat(),)):
+        if (d := date.fromisoformat(day)) in per_day:
+            per_day[d]["cards"] = n
+    return [{"date": d.isoformat(), **v} for d, v in per_day.items()]
 
 
 def stats(con: sqlite3.Connection) -> dict:
