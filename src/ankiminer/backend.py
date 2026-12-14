@@ -6,7 +6,7 @@ import opencc
 from PySide6.QtCore import Property, QByteArray, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
-from . import anki, cards, chinese, config, db, dictionary, video_stats
+from . import anki, cards, chinese, config, db, dictionary, video_stats, youtube
 
 # s2t only swaps characters; the regional variants (s2twp...) would also swap vocabulary
 _SCRIPT_CONVERTERS = {"simplified": opencc.OpenCC("t2s"), "traditional": opencc.OpenCC("s2t")}
@@ -26,6 +26,8 @@ class Backend(QObject):
     videoStatsChanged = Signal()
     noteTypesChanged = Signal()
     cardExportChanged = Signal()
+    youtubeChanged = Signal()
+    youtubeReady = Signal("QVariantMap")  # youtube.resolve() result: open a player with it
     fieldsReady = Signal(str, list)  # note type, its field names
     _workerDone = Signal(object, object)  # (callback, result) from a worker thread, run on the UI thread
 
@@ -41,6 +43,8 @@ class Backend(QObject):
         self._decks: list[str] = []
         self._exporting = False
         self._export_message = ""
+        self._youtube_busy = False
+        self._youtube_message = ""
         self._dictionary_ready = False
         self._dictionary_message = "Carregando dicionário…"
         self._importing = False
@@ -375,7 +379,8 @@ class Backend(QObject):
         def work():
             media, warning = {}, ""
             if "sentence_audio" in wanted and sub_start is not None and sub_end is not None:
-                media["sentence_audio"] = cards.sentence_audio(video, sub_start, sub_end, int(clip.get("audioIndex", -1)))
+                media["sentence_audio"] = cards.sentence_audio(clip.get("audioPath") or video, sub_start, sub_end,
+                                                               int(clip.get("audioIndex", -1)))
             if "picture" in wanted:
                 media["picture"] = cards.screenshot(video, clip.get("position", 0.0))
             if "word_audio" in wanted:
@@ -412,6 +417,32 @@ class Backend(QObject):
 
     exportingCard = Property(bool, lambda self: self._exporting, notify=cardExportChanged)
     exportMessage = Property(str, lambda self: self._export_message, notify=cardExportChanged)
+
+    # --- YouTube ---------------------------------------------------------
+    @Slot(str)
+    def openYoutube(self, url: str):
+        url = url.strip()
+        if self._youtube_busy or not url:
+            return
+        self._set_youtube(True, "Buscando o vídeo…")
+
+        def done(result):
+            if isinstance(result, Exception):
+                self._set_youtube(False, f"Não consegui abrir: {result}")
+                return
+            self._set_youtube(False, "" if result["subtitles"] else
+                              "Este vídeo não tem legenda em chinês no YouTube; dá para abrir uma no player (Legenda…).")
+            result["subtitles"] = [QUrl.fromLocalFile(p).toString() for p in result["subtitles"]]
+            self.youtubeReady.emit(result)
+
+        self._in_background(lambda: youtube.resolve(url), done)
+
+    def _set_youtube(self, busy: bool, message: str):
+        self._youtube_busy, self._youtube_message = busy, message
+        self.youtubeChanged.emit()
+
+    youtubeBusy = Property(bool, lambda self: self._youtube_busy, notify=youtubeChanged)
+    youtubeMessage = Property(str, lambda self: self._youtube_message, notify=youtubeChanged)
 
     # --- Player -----------------------------------------------------------
     @Slot(str, str, result=str)

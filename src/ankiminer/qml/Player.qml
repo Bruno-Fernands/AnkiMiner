@@ -8,13 +8,16 @@ import AnkiMiner
 ApplicationWindow {
     id: playerWindow
     required property url source
+    property string audioUrl: ""  // YouTube: audio comes as its own stream
+    property var subtitleFiles: []  // file URLs to load once the video opens
+    property string mediaTitle: ""
     property real watchedSeconds: 0
 
     width: 1280
     height: 800
     visible: true
     transientParent: null  // a separate window, not a dialog of the dashboard
-    title: "AnkiMiner — Player"
+    title: (mediaTitle ? mediaTitle + " — " : "") + "AnkiMiner — Player"
     color: "black"
     Material.theme: Material.Dark
     Material.accent: Material.Teal
@@ -90,7 +93,18 @@ ApplicationWindow {
         return (h > 0 ? h + ":" : "") + mm + ":" + ss
     }
 
-    Component.onCompleted: player.load(source)
+    Component.onCompleted: {
+        player.setAudioFile(audioUrl)
+        player.load(source)
+    }
+    Connections {
+        target: player
+        function onFileLoaded() {
+            for (const f of playerWindow.subtitleFiles)
+                player.addSubtitle(f)
+            playerWindow.subtitleFiles = []  // only once
+        }
+    }
     onClosing: {
         backend.recordWatchTime(watchedSeconds)
         player.shutdown()

@@ -106,13 +106,41 @@ ApplicationWindow {
         Item { Layout.fillHeight: true }
 
         Button {
-            text: "Abrir player"
+            text: "Abrir vídeo do computador"
             highlighted: true
             font.pixelSize: 18
             Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 240
+            Layout.preferredWidth: 320
             Layout.preferredHeight: 64
             onClicked: videoDialog.open()
+        }
+
+        RowLayout {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: 560
+            Layout.maximumWidth: 560
+            TextField {
+                id: youtubeField
+                objectName: "youtubeField"
+                Layout.fillWidth: true
+                placeholderText: "Ou cole um link do YouTube"
+                enabled: !backend.youtubeBusy
+                onAccepted: backend.openYoutube(text)
+            }
+            Button {
+                text: "Abrir"
+                enabled: youtubeField.text.trim() !== "" && !backend.youtubeBusy
+                onClicked: backend.openYoutube(youtubeField.text)
+            }
+            BusyIndicator { running: backend.youtubeBusy; visible: running; Layout.preferredHeight: 32; Layout.preferredWidth: 32 }
+        }
+        Label {
+            visible: backend.youtubeMessage !== ""
+            Layout.alignment: Qt.AlignHCenter
+            Layout.maximumWidth: 560
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: backend.youtubeMessage
         }
 
         Item { Layout.fillHeight: true }
@@ -138,8 +166,16 @@ ApplicationWindow {
         Player {}
     }
 
-    function openPlayer(url) {  // also used by tests
-        return playerComponent.createObject(win, { source: url })
+    function openPlayer(url, extra) {  // also used by tests
+        return playerComponent.createObject(win, Object.assign({ source: url }, extra || {}))
+    }
+
+    Connections {
+        target: backend
+        function onYoutubeReady(media) {
+            win.openPlayer(media.video, { audioUrl: media.audio, subtitleFiles: media.subtitles, mediaTitle: media.title })
+            youtubeField.clear()
+        }
     }
 
     Dialog {

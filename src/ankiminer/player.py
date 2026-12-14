@@ -133,6 +133,11 @@ class MpvPlayer(QQuickFramebufferObject):
         self.mpv.play(_path(url))
         self.mpv.pause = False
 
+    @Slot(str)
+    def setAudioFile(self, url: str):
+        """Separate audio stream (YouTube serves video and audio apart); set before load()."""
+        self.mpv.audio_files = [url] if url else []
+
     @Slot(QUrl)
     def addSubtitle(self, url: QUrl):
         self.mpv.command("sub-add", _path(url), "select")
@@ -174,12 +179,14 @@ class MpvPlayer(QQuickFramebufferObject):
     def clipInfo(self) -> dict:
         """What a card needs from the moment on screen: subtitle timing, frame time, audio stream."""
         audio = next((t for t in self.mpv.track_list or [] if t.get("type") == "audio" and t.get("selected")), {})
+        external = audio.get("external-filename") if audio.get("external") else None  # YouTube's separate audio
         return {
             "path": self.mpv.path or "",
+            "audioPath": external or "",
             "position": self._position,
             "subStart": self.mpv.sub_start,  # None when no subtitle is shown
             "subEnd": self.mpv.sub_end,
-            "audioIndex": audio.get("ff-index", -1),
+            "audioIndex": -1 if external else audio.get("ff-index", -1),
         }
 
     position = Property(float, lambda self: self._position, notify=positionChanged)
@@ -197,9 +204,10 @@ def _subtitle_tracks(tracks) -> list[dict]:
     return [
         {
             "id": t["id"],
-            "label": " · ".join(
+            # dict.fromkeys drops repeats: mpv titles external files with their own file name
+            "label": " · ".join(dict.fromkeys(
                 str(x) for x in (t.get("lang"), t.get("title"), os.path.basename(t.get("external-filename") or "")) if x
-            )
+            ))
             or f"Faixa {t['id']}",
             "selected": bool(t.get("selected")),
             "external": bool(t.get("external")),

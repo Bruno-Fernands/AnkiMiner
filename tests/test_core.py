@@ -258,4 +258,15 @@ toks = chinese.tokenize("我觉得，这件事情说得对", opencc.OpenCC("t2s"
 assert chinese.sentence_pinyin(toks, readings) == "wǒ juéde， zhèjiàn shìqing shuōdeduì", chinese.sentence_pinyin(toks, readings)
 assert chinese.pinyin("得", readings) == "de" and chinese.pinyin("说", readings) == "shuō"
 
+from ankiminer import youtube
+
+info = {"subtitles": {
+    "zh-Hans": [{"ext": "json3", "url": "j"}, {"ext": "vtt", "url": "v"}, {"ext": "srt", "url": "s"}],
+    "zh-TW": [{"ext": "vtt", "url": "tw"}],
+    "zh-Hant-x": [{"ext": "ttml", "url": "t"}],  # no usable format
+    "en": [{"ext": "srt", "url": "e"}]},
+    "automatic_captions": {"zh-Hans": [{"ext": "srt", "url": "auto"}]}}
+assert youtube.chinese_subtitles(info) == [("zh-Hans", "s", "srt"), ("zh-TW", "tw", "vtt")]
+assert youtube.chinese_subtitles({}) == []
+
 print("ok")
