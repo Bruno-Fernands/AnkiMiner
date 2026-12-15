@@ -63,6 +63,8 @@ ApplicationWindow {
 
     function openWord(tokenIndex, x) {
         const t = subtitleText.parsed.tokens[tokenIndex]
+        if (t.start === wordPopup.closedStart && Date.now() - wordPopup.closedAt < 500)
+            return  // this click just closed the popup of this same word: leave it closed
         player.pause()
         wordPopup.show(subtitleText.plain, subtitleText.parsed.sentence, t.word, t.start, t.end, x)
     }
@@ -167,7 +169,11 @@ ApplicationWindow {
     Shortcut { sequence: "A"; onActivated: player.subSeekPrevious() }
     Shortcut { sequence: "D"; onActivated: player.subSeekNext() }
     Shortcut { sequence: "F"; onActivated: toggleFullscreen() }
-    Shortcut { sequence: "Esc"; enabled: playerWindow.fullscreen; onActivated: playerWindow.visibility = Window.Windowed }
+    Shortcut {  // one Esc: two enabled shortcuts with the same key would both be ambiguous and never fire
+        sequence: "Esc"
+        enabled: wordPopup.opened || playerWindow.fullscreen
+        onActivated: wordPopup.opened ? wordPopup.close() : playerWindow.visibility = Window.Windowed
+    }
 
     component Chip: Rectangle {
         property alias text: chipText.text

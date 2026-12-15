@@ -43,6 +43,15 @@ Popup {
         open()
     }
 
+    // Without CloseOnEscape Qt stops blocking the window's shortcuts (1-4, E...) while the popup is
+    // open; the player's own Esc shortcut closes it instead.
+    closePolicy: Popup.CloseOnPressOutside
+    // A press outside closes the popup before the click on a word lands; the player uses this to
+    // treat a click on the word that was open as "close" instead of opening it again.
+    property real closedAt: 0
+    property int closedStart: -1
+    onAboutToHide: { closedAt = Date.now(); closedStart = start }  // "closed" only comes after the exit animation
+
     function select(w) {
         word = w.word
         start = w.start
