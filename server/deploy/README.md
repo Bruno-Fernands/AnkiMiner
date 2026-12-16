@@ -1,99 +1,100 @@
-# Servidor no TrueNAS SCALE + Cloudflare Tunnel
+# Server on TrueNAS SCALE + Cloudflare Tunnel
 
 ```
-AnkiMiner ──https──▶ ankiminer.brunosadam.com.br ──túnel──▶ tunnel ─▶ api ─▶ db
-                       (Cloudflare)                          (app "ankiminer" no TrueNAS)
-                                                              backup: pg_dump diário
+AnkiMiner ──https──▶ ankiminer.brunosadam.com.br ──tunnel──▶ tunnel ─▶ api ─▶ db
+                       (Cloudflare)                           ("ankiminer" app on TrueNAS)
+                                                               backup: daily pg_dump
 ```
 
-Nenhuma porta é aberta no roteador: o container `tunnel` abre a conexão de dentro para fora.
+No port is opened on the router: the `tunnel` container connects from the inside out.
 
-## 1. Publicar a imagem
+## 1. Publish the image
 
 ```bash
 git tag server-v0.1.0
 git push origin server-v0.1.0
 ```
 
-O GitHub Actions roda os testes e publica `ghcr.io/bruno-fernands/ankiminer-server:0.1.0`
-(acompanhe em *Actions* no GitHub). Na primeira vez, deixe a imagem pública para o TrueNAS
-baixar sem login: GitHub → seu perfil → *Packages* → `ankiminer-server` → *Package settings* →
-*Change visibility* → *Public*. Ela não tem nenhum segredo (o código já é público).
+GitHub Actions runs the tests and publishes `ghcr.io/bruno-fernands/ankiminer-server:0.1.0`
+(follow it under *Actions* on GitHub). The first time, make the image public so TrueNAS can
+pull it without logging in: GitHub → your profile → *Packages* → `ankiminer-server` →
+*Package settings* → *Change visibility* → *Public*. It holds no secrets (the code is already public).
 
 ## 2. Dataset
 
-Em *Datasets*, selecione `Armazenamento/configs` → *Add Dataset* → nome `ankiminer`,
-preset **Generic**. Depois, em *System → Shell*:
+Under *Datasets*, select `Armazenamento/configs` → *Add Dataset* → name `ankiminer`,
+preset **Generic**. Then, in *System → Shell*:
 
 ```bash
 mkdir /mnt/Armazenamento/configs/ankiminer/postgres /mnt/Armazenamento/configs/ankiminer/backups
 ```
 
-## 3. Segredos
+## 3. Secrets
 
-Gere dois valores (no seu PC ou no Shell do TrueNAS) e guarde-os num gerenciador de senhas:
+Generate two values (on your PC or in the TrueNAS Shell) and keep them in a password manager:
 
 ```bash
-openssl rand -hex 24      # CHANGE_ME_DB_PASSWORD (hex: não precisa escapar dentro da URL)
-openssl rand -hex 32      # CHANGE_ME_SECRET_KEY (assina os logins; trocar desloga todo mundo)
+openssl rand -hex 24      # CHANGE_ME_DB_PASSWORD (hex: needs no escaping inside the URL)
+openssl rand -hex 32      # CHANGE_ME_SECRET_KEY (signs logins; changing it logs everyone out)
 ```
 
-## 4. Túnel na Cloudflare
+## 4. Cloudflare tunnel
 
 1. [one.dash.cloudflare.com](https://one.dash.cloudflare.com) → *Networks* → *Tunnels* → *Create a tunnel* → *Cloudflared*.
-2. Nome: `ankiminer`. Na tela de instalação, copie o token: o texto longo depois de `--token`
-   em qualquer um dos comandos mostrados. Ele é o `CHANGE_ME_TUNNEL_TOKEN`.
-3. Em *Public hostname* (ou *Routes*): subdomínio `ankiminer`, domínio `brunosadam.com.br`,
-   tipo **HTTP**, URL **`api:8000`**.
+2. Name: `ankiminer`. On the install screen, copy the token: the long text after `--token`
+   in any of the commands shown. It is the `CHANGE_ME_TUNNEL_TOKEN`.
+3. Under *Published application* (formerly *Public hostname*): subdomain `ankiminer`, domain
+   `brunosadam.com.br`, type **HTTP**, URL **`api:8000`**.
 
-## 5. App no TrueNAS
+## 5. TrueNAS app
 
-*Apps* → *Discover Apps* → menu ⋮ → **Install via YAML**. Nome: `ankiminer`. Cole o conteúdo de
-`truenas.yaml` com os três `CHANGE_ME` trocados (a senha do banco aparece em três lugares).
+*Apps* → *Discover Apps* → ⋮ menu → **Install via YAML**. Name: `ankiminer`. Paste the contents of
+`truenas.yaml` with the three `CHANGE_ME` values replaced (the database password appears in three places).
 
-Depois de subir, `https://ankiminer.brunosadam.com.br/health` deve responder `{"status":"ok"}`.
+Once it is up, `https://ankiminer.brunosadam.com.br/health` should answer `{"status":"ok"}`.
 
-## 6. Primeiro convite
+## 6. First invite
 
-No *Shell* do TrueNAS:
+In the TrueNAS *Shell*:
 
 ```bash
-sudo docker ps --format '{{.Names}}' | grep ankiminer           # o nome do container da api
-sudo docker exec -it ix-ankiminer-api-1 ankiminer-admin invite   # use o nome que apareceu
+sudo docker ps --format '{{.Names}}' | grep ankiminer           # the api container's name
+sudo docker exec -it ix-ankiminer-api-1 ankiminer-admin invite   # use the name shown above
 ```
 
-No AnkiMiner: *Configurações → Conta → Tenho um convite*, servidor
-`https://ankiminer.brunosadam.com.br`.
+In AnkiMiner: *Configurações → Conta → Tenho um convite* (Settings → Account → I have an invite),
+server `https://ankiminer.brunosadam.com.br`.
 
-Outros comandos: `ankiminer-admin users`, `ankiminer-admin reset-password <usuário>`.
+Other commands: `ankiminer-admin users`, `ankiminer-admin reset-password <username>`.
 
 ## 7. Snapshots
 
 *Data Protection* → *Periodic Snapshot Tasks* → *Add*: dataset
-`Armazenamento/configs/ankiminer`, diário, guardar 2 semanas. Os `pg_dump` em `backups/` são a
-cópia garantidamente consistente; os snapshots protegem contra apagar a pasta por engano.
+`Armazenamento/configs/ankiminer`, daily, keep 2 weeks. The `pg_dump` files in `backups/` are the
+copy that is guaranteed consistent; the snapshots protect against deleting the folder by mistake.
 
-## Atualizar
+## Updating
 
-1. `git tag server-v0.2.0 && git push origin server-v0.2.0` e espere o Actions terminar.
-2. *Apps* → `ankiminer` → *Edit* → troque a versão em `image:` → *Save*.
+1. `git tag server-v0.2.0 && git push origin server-v0.2.0` and wait for Actions to finish.
+2. *Apps* → `ankiminer` → *Edit* → change the version in `image:` → *Save*.
 
-As mudanças no banco (Alembic) rodam sozinhas quando a api sobe. Se der errado, volte a versão
-antiga do `image:`: só funciona se a nova não tiver mudado o banco; nesse caso restaure um backup.
+Database changes (Alembic) run on their own when the api starts. If something goes wrong, go back
+to the old `image:` version: this only works if the new one did not change the database; otherwise
+restore a backup.
 
-## Restaurar um backup
+## Restoring a backup
 
 ```bash
 sudo docker exec -it ix-ankiminer-backup-1 sh -c \
-  'pg_restore --clean --if-exists -d ankiminer /backups/ankiminer-AAAA-MM-DD.dump'
+  'pg_restore --clean --if-exists -d ankiminer /backups/ankiminer-YYYY-MM-DD.dump'
 ```
 
-Os apps notam sozinhos que o servidor "voltou no tempo" e reenviam o que têm.
+The apps notice on their own that the server "went back in time" and send what they have again.
 
-## Problemas
+## Troubleshooting
 
-- **db não sobe com "permission denied"**: no dataset, *Edit Permissions* e dê a pasta
-  `postgres` ao usuário de UID **999** (o usuário do Postgres dentro do container).
-- **`/health` dá erro 502 ou 1033**: o túnel não acha a api. Confira se a URL na Cloudflare é
-  `api:8000` (nome do serviço do YAML, sem `https`).
-- **Logs**: *Apps* → `ankiminer` → *Workloads* → ícone de logs de cada container.
+- **db does not start, "permission denied"**: on the dataset, *Edit Permissions* and give the
+  `postgres` folder to the user with UID **999** (the Postgres user inside the container).
+- **`/health` returns error 502 or 1033**: the tunnel cannot find the api. Check that the URL in
+  Cloudflare is `api:8000` (the service name from the YAML, no `https`).
+- **Logs**: *Apps* → `ankiminer` → *Workloads* → the logs icon of each container.
