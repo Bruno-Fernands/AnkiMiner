@@ -427,4 +427,37 @@ with tempfile.TemporaryDirectory() as tmp:
     migrated = db.connect(Path(tmp) / "old.db")
     assert len(migrated.execute("SELECT uid FROM cards").fetchone()[0]) == 32
 
+# AI explanation: models in order, the next one answers when one fails; providers without a key are skipped
+from ankiminer import ai
+
+asked = []
+
+
+def fake_post(url, key, body, timeout):
+    asked.append((url.split("/")[2], body["model"], key))
+    if body["model"] == "openai/gpt-oss-120b":
+        raise ai.AIError("limit reached or busy")
+    return {"choices": [{"message": {"content": "<think>hmm</think> **拖** here means to delay.\nSecond line."}}]}
+
+
+text, model = ai.explain("拖", "这件事不能再拖了。", "English", key_of={"groq": "g", "zai": ""}.get, post=fake_post)
+assert (text, model) == ("拖 here means to delay.\nSecond line.", "qwen/qwen3.8-27b"), (text, model)
+assert asked == [("api.groq.com", "openai/gpt-oss-120b", "g"), ("api.groq.com", "qwen/qwen3.8-27b", "g")]
+assert "Português" in ai.messages("拖", "x", "Português")[0]["content"]
+for keys, message in (({}, "Add an API key"), ({"zai": "z"}, "glm-4.5-flash: limit")):
+    def always_busy(url, key, body, timeout):
+        raise ai.AIError("limit reached or busy")
+    try:
+        ai.explain("拖", "x", key_of=keys.get, post=always_busy)
+        raise AssertionError(keys)
+    except ai.AIError as e:
+        assert message in str(e), e
+assert cards.text_html("a <b>\nc") == "a &lt;b&gt;<br>c"
+mem = db.connect(Path(":memory:"))
+assert db.ai_explanation(mem, "拖", "s") == ""
+db.save_ai_explanation(mem, "拖", "s", "delay", "m")
+db.save_ai_explanation(mem, "拖", "s", "to delay", "m")  # asked again: replaced
+assert db.ai_explanation(mem, "拖", "s") == "to delay"
+assert config.DEFAULTS["ai_language"] in ai.messages("a", "b", config.DEFAULTS["ai_language"])[0]["content"]
+
 print("ok")

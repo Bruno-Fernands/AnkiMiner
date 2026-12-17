@@ -10,7 +10,7 @@ import time
 import edge_tts
 
 # what the app can fill in; config "card.field_items" says which one goes in each field of the note type
-TEXT_ITEMS = ("word", "reading", "definition", "frequency", "sentence", "sentence_pinyin")
+TEXT_ITEMS = ("word", "reading", "definition", "frequency", "sentence", "sentence_pinyin", "ai_explanation")
 ITEMS = (*TEXT_ITEMS, "sentence_audio", "word_audio", "picture")
 DEFAULT_VOICE = "zh-CN-XiaoxiaoNeural"
 AUDIO_PADDING = (0.1, 0.25)  # seconds before / after the subtitle: timings often cut the first and last syllable
@@ -47,7 +47,7 @@ def word_audio(text: str, voice: str = DEFAULT_VOICE) -> bytes:
 
     data = asyncio.run(speak())  # runs on a worker thread, which has no event loop of its own
     if not data:
-        raise CardError("o serviço de voz não devolveu áudio")
+        raise CardError("the voice service returned no audio")
     return data
 
 
@@ -77,6 +77,10 @@ def definition_html(groups: list[dict]) -> str:
 
 def sentence_html(sentence: str, start: int, end: int) -> str:
     return html.escape(sentence[:start]) + f"<b>{html.escape(sentence[start:end])}</b>" + html.escape(sentence[end:])
+
+
+def text_html(text: str) -> str:
+    return html.escape(text).replace("\n", "<br>")
 
 
 def build_note(settings: dict, values: dict[str, str], media: dict[str, bytes | None], media_name: str) -> dict:

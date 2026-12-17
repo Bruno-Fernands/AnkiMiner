@@ -11,7 +11,7 @@ import opencc
 from PySide6.QtCore import Property, QByteArray, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
-from . import anki, cards, chinese, cloud, config, db, dictionary, themes, video_stats, youtube
+from . import ai, anki, cards, chinese, cloud, config, db, dictionary, themes, video_stats, youtube
 
 # s2t only swaps characters; the regional variants (s2twp...) would also swap vocabulary
 _SCRIPT_CONVERTERS = {"simplified": opencc.OpenCC("t2s"), "traditional": opencc.OpenCC("s2t")}
@@ -38,6 +38,8 @@ class Backend(QObject):
     youtubeReady = Signal("QVariantMap")  # youtube.resolve() result: open a player with it
     fieldsReady = Signal(str, list)  # note type, its field names
     ankiNotesFound = Signal(str, list)  # word, the Anki notes that hold it (empty when Anki can't be reached)
+    aiChanged = Signal()  # an API key was saved or removed
+    wordExplained = Signal(str, str, str, str)  # word, sentence, explanation, error
     _workerDone = Signal(object, object)  # (callback, result) from a worker thread, run on the UI thread
 
     def __init__(self):
@@ -46,6 +48,8 @@ class Backend(QObject):
         self._db = db.connect()
         self._stats = db.stats(self._db)
         self._anki_version = 0  # 0 = not connected
+        self._ai_key_cache = None  # {provider: has a key}
+        self._explaining = set()  # (word, sentence) asked and not answered yet
         self._syncing = False
         self._sync_message = ""
         self._note_types: list[str] = []
@@ -59,7 +63,7 @@ class Backend(QObject):
         self._youtube_busy = False
         self._youtube_message = ""
         self._dictionary_ready = False
-        self._dictionary_message = "Carregando dicionário…"
+        self._dictionary_message = "Loading dictionary…"
         self._importing = False
         self._dictionaries = dictionary.list_dictionaries(self._db)
         self._video_segmented = None  # [(start, words)] of the subtitle track being watched
@@ -160,9 +164,9 @@ class Backend(QObject):
             return
         sources = self._cfg["anki_note_fields"]
         if not sources:
-            self._set_sync(False, "Escolha nas Configurações os tipos de nota e campos que têm as palavras.")
+            self._set_sync(False, "Choose in Settings the note types and fields that hold your words.")
             return
-        self._set_sync(True, "Lendo cartas do Anki…")
+        self._set_sync(True, "Reading cards from Anki…")
         url, known_days = self._cfg["anki_url"], self._cfg["known_interval_days"]
 
         def work():
@@ -181,15 +185,15 @@ class Backend(QObject):
 
     def _on_sync_finished(self, result):
         if isinstance(result, Exception):  # the previous snapshot stays in the db
-            self._set_sync(False, f"Falha ao ler o Anki: {result or type(result).__name__}")
+            self._set_sync(False, f"Couldn't read Anki: {result or type(result).__name__}")
             return
         words, n_cards, skipped = result
         db.replace_anki_words(self._db, words)
         self._refresh_stats()
         self._load_word_status()
-        msg = f"{n_cards} cartas lidas, {len(words)} palavras."
+        msg = f"{n_cards} cards read, {len(words)} words."
         if skipped:
-            msg += f" Cartas sem hanzi no campo escolhido: {skipped}."
+            msg += f" Cards with no hanzi in the chosen field: {skipped}."
         self._set_sync(False, msg)
 
     def _set_sync(self, syncing: bool, message: str):
@@ -234,7 +238,7 @@ class Backend(QObject):
 
         def done(result):
             if isinstance(result, Exception):
-                self._dictionary_message = f"Dicionário indisponível: {result}"
+                self._dictionary_message = f"Dictionary unavailable: {result}"
             else:
                 self._dictionary_ready, self._dictionary_message = True, ""
             self.dictionaryChanged.emit()
@@ -242,7 +246,7 @@ class Backend(QObject):
             self._bump_status()  # subtitles shown so far were not segmented yet
 
         if not dictionary.has_cedict(self._db):
-            self._dictionary_message = "Baixando o dicionário CC-CEDICT (só na primeira vez)…"
+            self._dictionary_message = "Downloading the CC-CEDICT dictionary (first time only)…"
         self._in_background(work, done)
 
     def _refresh_dictionaries(self):
@@ -260,7 +264,7 @@ class Backend(QObject):
             return
         path = url.toLocalFile()
         self._importing = True
-        self._dictionary_message = "Importando dicionário…"
+        self._dictionary_message = "Importing dictionary…"
         self.dictionariesChanged.emit()
         self.dictionaryChanged.emit()
         self._in_background(lambda: dictionary.import_yomitan(db.connect(), path), self._on_imported)
@@ -268,11 +272,11 @@ class Backend(QObject):
     def _on_imported(self, result):
         self._importing = False
         if isinstance(result, Exception):
-            self._dictionary_message = f"Não consegui importar: {result}"
+            self._dictionary_message = f"Couldn't import: {result}"
         else:
-            kinds = [f"{result['terms']} definições"] * bool(result["terms"])
-            kinds += [f"{result['frequencies']} frequências"] * bool(result["frequencies"])
-            self._dictionary_message = f"“{result['title']}” importado: {', '.join(kinds)}."
+            kinds = [f"{result['terms']} definitions"] * bool(result["terms"])
+            kinds += [f"{result['frequencies']} frequencies"] * bool(result["frequencies"])
+            self._dictionary_message = f"“{result['title']}” imported: {', '.join(kinds)}."
         self.dictionaryChanged.emit()
         self._refresh_dictionaries()
 
@@ -354,9 +358,9 @@ class Backend(QObject):
         analysis_id = self._analysis_id
         self._video_segmented, self._video_stats, self._video_lines = None, {}, []
         if not track:
-            self._set_video_stats_message("Sem legenda para analisar.")
+            self._set_video_stats_message("No subtitles to analyze.")
             return
-        self._set_video_stats_message("Analisando a legenda…")
+        self._set_video_stats_message("Analyzing the subtitles…")
         path = video.toLocalFile() if video.isLocalFile() else video.toString()
 
         def work():
@@ -368,7 +372,7 @@ class Backend(QObject):
             if analysis_id != self._analysis_id:
                 return
             if isinstance(result, Exception):
-                self._set_video_stats_message(f"Não consegui ler a legenda: {result}")
+                self._set_video_stats_message(f"Couldn't read the subtitles: {result}")
                 return
             lines, self._video_segmented = result
             self._video_lines = [{"start": start, "text": text} for start, text in lines]
@@ -382,7 +386,7 @@ class Backend(QObject):
     def _recompute_video_stats(self):
         self._video_stats = video_stats.compute(self._video_segmented, self._status)
         has_chinese = self._video_stats["hasChinese"]
-        self._set_video_stats_message("" if has_chinese else "Esta legenda não tem texto em chinês.")
+        self._set_video_stats_message("" if has_chinese else "These subtitles have no Chinese text.")
 
     def _set_video_stats_message(self, message: str):
         self._video_stats_message = message
@@ -400,11 +404,13 @@ class Backend(QObject):
         if self._exporting or not word:
             return
         if not (settings["note_type"] and settings["deck"] and settings["field_items"]):
-            self._set_export(False, "Escolha o tipo de nota, o baralho e os campos da carta nas Configurações.")
+            self._set_export(False, "Choose the note type, deck and card fields in Settings.")
             return
         displayed = display_sentence[start:end]
         info = self.lookup(word, displayed)
+        explanation = db.ai_explanation(self._db, displayed, display_sentence)
         values = {
+            "ai_explanation": cards.text_html(explanation),
             "word": displayed,
             "reading": self.pinyin(word),
             "definition": cards.definition_html(info["dictionaries"]),
@@ -413,10 +419,18 @@ class Backend(QObject):
             "sentence_pinyin": chinese.sentence_pinyin(self.tokenize(display_sentence)["tokens"], self._reading_of),
         }
         url, wanted = self._cfg["anki_url"], set(settings["field_items"].values())
+        explain = "ai_explanation" in wanted and not explanation and self.aiReady
+        language = self._cfg["ai_language"]
         video, sub_start, sub_end = clip.get("path", ""), clip.get("subStart"), clip.get("subEnd")
 
         def work():
-            media, warning = {}, ""
+            media, warning, asked = {}, "", None
+            if explain:
+                try:  # online too: the card is still worth making without it
+                    asked = ai.explain(displayed, display_sentence, language)
+                    values["ai_explanation"] = cards.text_html(asked[0])
+                except ai.AIError as e:
+                    warning = f" (no AI explanation: {e})"
             if "sentence_audio" in wanted and sub_start is not None and sub_end is not None:
                 media["sentence_audio"] = cards.sentence_audio(clip.get("audioPath") or video, sub_start, sub_end,
                                                                int(clip.get("audioIndex", -1)))
@@ -426,18 +440,20 @@ class Backend(QObject):
                 try:  # online: without it the card is still worth making
                     media["word_audio"] = cards.word_audio(displayed, settings["voice"])
                 except Exception as e:
-                    warning = f" (sem áudio da palavra: {e or type(e).__name__})"
+                    warning += f" (no word audio: {e or type(e).__name__})"
             note = cards.build_note(settings, values, media, cards.media_name(word))
-            return anki.invoke(url, "addNote", note=note), warning
+            return anki.invoke(url, "addNote", note=note), warning, asked
 
         def done(result):
             if isinstance(result, Exception):
                 text = str(result)
                 if "duplicate" in text:
-                    text = "já existe uma carta com essa palavra nesse baralho"
-                self._set_export(False, f"Não criei a carta: {text}")
+                    text = "a card with this word already exists in this deck"
+                self._set_export(False, f"Card not created: {text}")
                 return
-            note_id, warning = result
+            note_id, warning, asked = result
+            if asked:
+                self._explained(displayed, display_sentence, asked)
             db.add_card(self._db, datetime.now().isoformat(timespec="seconds"), word, note_id)
             if self._overrides.get(word) == "unknown":  # it's in Anki now: let the Anki status count
                 db.clear_override(self._db, word)
@@ -445,10 +461,64 @@ class Backend(QObject):
             self._word_status.setdefault(word, "learning")  # until the next sync reads the new card
             self._refresh_stats()
             self._bump_status()
-            self._set_export(False, f"Carta de {displayed} criada{warning}.")
+            self._set_export(False, f"Card for {displayed} created{warning}.")
 
-        self._set_export(True, "Criando carta…")
+        self._set_export(True, "Creating card…")
         self._in_background(work, done)
+
+    # --- AI explanation -----------------------------------------------------
+    def _ai_keys(self) -> dict:
+        if self._ai_key_cache is None:  # the keyring is slow to ask on every property read
+            self._ai_key_cache = {p: bool(ai.get_key(p)) for p in ai.PROVIDERS}
+        return self._ai_key_cache
+
+    aiReady = Property(bool, lambda self: any(self._ai_keys().values()), notify=aiChanged)
+    aiProviders = Property(list, lambda self: [{"id": p, "name": name, "keyUrl": url, "hasKey": self._ai_keys()[p]}
+                                               for p, (name, _, url) in ai.PROVIDERS.items()], notify=aiChanged)
+    aiLanguage = Property(str, lambda self: self._cfg["ai_language"], notify=settingsChanged)
+
+    @Slot(str, str, result=str)
+    def setAiKey(self, provider: str, key: str) -> str:
+        """Saves (or with an empty key removes) a provider's API key; returns an error message or ""."""
+        try:
+            ai.set_key(provider, key.strip())
+        except ai.AIError as e:
+            return str(e)
+        self._ai_key_cache = None
+        self.aiChanged.emit()
+        return ""
+
+    @Slot(str)
+    def setAiLanguage(self, language: str):
+        self._cfg["ai_language"] = language.strip() or config.DEFAULTS["ai_language"]
+        self._save_config()
+        self.settingsChanged.emit()
+
+    @Slot(str, str, result=str)
+    def cachedExplanation(self, word: str, sentence: str) -> str:
+        return db.ai_explanation(self._db, word, sentence)
+
+    @Slot(str, str)
+    def explainWord(self, word: str, sentence: str):
+        """word as shown in sentence; answers with wordExplained (the popup and the card share the answer)."""
+        if (word, sentence) in self._explaining:
+            return
+        self._explaining.add((word, sentence))
+        language = self._cfg["ai_language"]
+
+        def done(result):
+            self._explaining.discard((word, sentence))
+            if isinstance(result, Exception):
+                error = str(result) if isinstance(result, ai.AIError) else f"AI explanation failed: {result}"
+                self.wordExplained.emit(word, sentence, "", error)
+            else:
+                self._explained(word, sentence, result)
+
+        self._in_background(lambda: ai.explain(word, sentence, language), done)
+
+    def _explained(self, word: str, sentence: str, answer: tuple[str, str]):
+        db.save_ai_explanation(self._db, word, sentence, *answer)
+        self.wordExplained.emit(word, sentence, answer[0], "")
 
     @Slot(str)
     def findAnkiNotes(self, word: str):
@@ -462,7 +532,7 @@ class Backend(QObject):
         """Opens Anki's card browser on these notes."""
         query = "nid:" + ",".join(str(int(i)) for i in note_ids)
         self._in_background(lambda: anki.invoke(self._cfg["anki_url"], "guiBrowse", query=query),
-                            lambda r: isinstance(r, Exception) and self._set_export(False, f"Não abri o Anki: {r}"))
+                            lambda r: isinstance(r, Exception) and self._set_export(False, f"Couldn't open Anki: {r}"))
 
     def _set_export(self, exporting: bool, message: str):
         self._exporting, self._export_message = exporting, message
@@ -477,14 +547,14 @@ class Backend(QObject):
         url = url.strip()
         if self._youtube_busy or not url:
             return
-        self._set_youtube(True, "Buscando o vídeo…")
+        self._set_youtube(True, "Fetching the video…")
 
         def done(result):
             if isinstance(result, Exception):
-                self._set_youtube(False, f"Não consegui abrir: {result}")
+                self._set_youtube(False, f"Couldn't open it: {result}")
                 return
             self._set_youtube(False, "" if result["subtitles"] else
-                              "Este vídeo não tem legenda em chinês no YouTube; dá para abrir uma no player (Legenda…).")
+                              "This video has no Chinese subtitles on YouTube; you can open a subtitle file in the player.")
             result["subtitles"] = [QUrl.fromLocalFile(p).toString() for p in result["subtitles"]]
             result["page"] = url  # the library keeps the page: stream URLs expire
             self.youtubeReady.emit(result)
@@ -670,7 +740,7 @@ class Backend(QObject):
         except cloud.CloudError as e:
             self._set_cloud(False, str(e))
             return
-        self._set_cloud(True, "Entrando…")
+        self._set_cloud(True, "Signing in…")
 
         def work():
             action(client)
@@ -678,7 +748,7 @@ class Backend(QObject):
 
         def done(result):
             if isinstance(result, Exception):
-                self._set_cloud(False, str(result) if isinstance(result, cloud.CloudError) else f"Erro: {result}")
+                self._set_cloud(False, str(result) if isinstance(result, cloud.CloudError) else f"Error: {result}")
                 return
             self._client = client
             self._cfg["account"] = {"server": client.server, "username": client.username, "active": True}
@@ -706,7 +776,7 @@ class Backend(QObject):
     def cloudSync(self):
         if self._client is None or self._cloud_busy:
             return
-        self._set_cloud(True, "Sincronizando…")
+        self._set_cloud(True, "Syncing…")
         client, cfg = self._client, copy.deepcopy(self._cfg)
 
         def work():
@@ -723,7 +793,7 @@ class Backend(QObject):
             self._drop_account(str(result))
             return
         if isinstance(result, Exception):
-            self._set_cloud(False, str(result) if isinstance(result, cloud.CloudError) else f"Falha ao sincronizar: {result}")
+            self._set_cloud(False, str(result) if isinstance(result, cloud.CloudError) else f"Sync failed: {result}")
             return
         touched, cfg = result
         if "setting" in touched:

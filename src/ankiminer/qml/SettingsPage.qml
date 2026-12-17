@@ -52,8 +52,8 @@ Item {
     }
     FileDialog {
         id: dictionaryDialog
-        title: "Escolha um dicionário do Yomitan"
-        nameFilters: ["Dicionários do Yomitan (*.zip)", "Todos os arquivos (*)"]
+        title: "Choose a Yomitan dictionary"
+        nameFilters: ["Yomitan dictionaries (*.zip)", "All files (*)"]
         onAccepted: backend.importDictionary(selectedFile)
     }
 
@@ -81,10 +81,10 @@ Item {
             Layout.rightMargin: 32
             Layout.preferredHeight: 40  // same height with or without the save buttons
             spacing: 8
-            PageTitle { text: "Configurações"; Layout.fillWidth: true }
-            Text { id: savedNote; visible: false; text: "Salvo ✓"; color: Theme.accent; font.pixelSize: 13 }
-            AppButton { visible: settings.tab < 2; text: "Descartar"; kind: "ghost"; onClicked: settings.load() }
-            AppButton { visible: settings.tab < 2; text: "Salvar alterações"; kind: "primary"; onClicked: settings.save() }
+            PageTitle { text: "Settings"; Layout.fillWidth: true }
+            Text { id: savedNote; visible: false; text: "Saved ✓"; color: Theme.accent; font.pixelSize: 13 }
+            AppButton { visible: settings.tab < 2; text: "Discard"; kind: "ghost"; onClicked: settings.load() }
+            AppButton { visible: settings.tab < 2; text: "Save changes"; kind: "primary"; onClicked: settings.save() }
         }
 
         Row {  // tabs
@@ -92,7 +92,7 @@ Item {
             Layout.topMargin: 18
             spacing: 4
             Repeater {
-                model: ["Anki", "Cartas", "Dicionários", "Aparência", "Conta"]
+                model: ["Anki", "Cards", "Dictionaries", "Appearance", "Account", "AI"]
                 Item {
                     required property string modelData
                     required property int index
@@ -125,12 +125,12 @@ Item {
                 ColumnLayout {
                     x: 32; width: Math.min(parent.width - 64, 720)
                     spacing: 10
-                    Heading { text: "Conexão"; Layout.topMargin: 22 }
-                    AppField { id: urlField; Layout.fillWidth: true; placeholderText: "Endereço do AnkiConnect" }
+                    Heading { text: "Connection"; Layout.topMargin: 22 }
+                    AppField { id: urlField; Layout.fillWidth: true; placeholderText: "AnkiConnect address" }
 
-                    Heading { text: "Palavras que você estuda" }
-                    Hint { text: backend.noteTypes.length ? "Escolha o tipo de nota e o campo onde fica a palavra."
-                                                         : "Abra o Anki para listar os tipos de nota." }
+                    Heading { text: "Words you study" }
+                    Hint { text: backend.noteTypes.length ? "Choose the note type and the field that holds the word."
+                                                         : "Open Anki to list the note types." }
                     Repeater {
                         model: sourcesModel
                         RowLayout {
@@ -150,7 +150,7 @@ Item {
                                 Layout.preferredWidth: 3
                                 model: backend.noteTypes
                                 currentIndex: backend.noteTypes.indexOf(row.noteType)
-                                displayText: currentIndex < 0 ? (row.noteType || "Escolha o tipo de nota") : currentText
+                                displayText: currentIndex < 0 ? (row.noteType || "Choose a note type") : currentText
                                 onActivated: {
                                     sourcesModel.setProperty(row.index, "noteType", currentText)
                                     sourcesModel.setProperty(row.index, "field", "")
@@ -163,16 +163,16 @@ Item {
                                 Layout.preferredWidth: 2
                                 model: row.fields
                                 currentIndex: row.fields.indexOf(row.field)
-                                displayText: currentIndex < 0 ? (row.field || "Escolha o campo") : currentText
+                                displayText: currentIndex < 0 ? (row.field || "Choose a field") : currentText
                                 onActivated: sourcesModel.setProperty(row.index, "field", currentText)
                             }
-                            AppButton { kind: "ghost"; iconName: "close"; Accessible.name: "Remover"; onClicked: sourcesModel.remove(row.index) }
+                            AppButton { kind: "ghost"; iconName: "close"; Accessible.name: "Remove"; onClicked: sourcesModel.remove(row.index) }
                         }
                     }
-                    AppButton { kind: "ghost"; iconName: "plus"; text: "Adicionar tipo de nota"; onClicked: sourcesModel.append({ noteType: "", field: "" }) }
+                    AppButton { kind: "ghost"; iconName: "plus"; text: "Add note type"; onClicked: sourcesModel.append({ noteType: "", field: "" }) }
 
-                    Heading { text: "Quando uma palavra conta como conhecida" }
-                    Hint { text: "Intervalo mínimo da carta, em dias. Abaixo disso, ela conta como aprendendo." }
+                    Heading { text: "When a word counts as known" }
+                    Hint { text: "Minimum card interval, in days. Below it, the word counts as learning." }
                     SpinBox { id: daysField; from: 1; to: 3650; editable: true }
                     Item { Layout.preferredHeight: 24 }
                 }
@@ -184,15 +184,15 @@ Item {
                 ColumnLayout {
                     x: 32; width: Math.min(parent.width - 64, 720)
                     spacing: 10
-                    Heading { text: "Destino"; Layout.topMargin: 22 }
-                    Hint { text: "Para onde vão as cartas criadas no player (tecla E)." }
+                    Heading { text: "Destination"; Layout.topMargin: 22 }
+                    Hint { text: "Where cards made in the player go (E key)." }
                     RowLayout {
                         Layout.fillWidth: true
                         ComboBox {
                             Layout.fillWidth: true
                             model: backend.noteTypes
                             currentIndex: backend.noteTypes.indexOf(settings.cardNoteType)
-                            displayText: currentIndex < 0 ? (settings.cardNoteType || "Tipo de nota") : currentText
+                            displayText: currentIndex < 0 ? (settings.cardNoteType || "Note type") : currentText
                             onActivated: {
                                 settings.cardNoteType = currentText
                                 settings.cardFieldItems = {}
@@ -204,12 +204,12 @@ Item {
                             Layout.fillWidth: true
                             model: backend.decks
                             currentIndex: backend.decks.indexOf(settings.cardDeck)
-                            displayText: currentIndex < 0 ? (settings.cardDeck || "Baralho") : currentText
+                            displayText: currentIndex < 0 ? (settings.cardDeck || "Deck") : currentText
                             onActivated: settings.cardDeck = currentText
                         }
                     }
 
-                    Heading { text: "O que vai em cada campo"; visible: settings.cardNoteType !== "" }
+                    Heading { text: "What goes in each field"; visible: settings.cardNoteType !== "" }
                     GridLayout {
                         Layout.fillWidth: true
                         visible: settings.cardNoteType !== ""
@@ -222,15 +222,16 @@ Item {
                                 required property string modelData  // Anki field name
                                 readonly property var items: [
                                     { value: "", text: "—" },
-                                    { value: "word", text: "Palavra" },
-                                    { value: "reading", text: "Pinyin da palavra" },
-                                    { value: "definition", text: "Definição" },
-                                    { value: "frequency", text: "Frequência" },
-                                    { value: "sentence", text: "Frase" },
-                                    { value: "sentence_pinyin", text: "Pinyin da frase" },
-                                    { value: "sentence_audio", text: "Áudio da frase" },
-                                    { value: "word_audio", text: "Áudio da palavra" },
-                                    { value: "picture", text: "Imagem" }
+                                    { value: "word", text: "Word" },
+                                    { value: "reading", text: "Word pinyin" },
+                                    { value: "definition", text: "Definition" },
+                                    { value: "frequency", text: "Frequency" },
+                                    { value: "sentence", text: "Sentence" },
+                                    { value: "sentence_pinyin", text: "Sentence pinyin" },
+                                    { value: "ai_explanation", text: "AI explanation" },
+                                    { value: "sentence_audio", text: "Sentence audio" },
+                                    { value: "word_audio", text: "Word audio" },
+                                    { value: "picture", text: "Picture" }
                                 ]
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
@@ -252,20 +253,20 @@ Item {
                         }
                     }
 
-                    Heading { text: "Voz do áudio da palavra"; visible: voiceBox.visible }
+                    Heading { text: "Word audio voice"; visible: voiceBox.visible }
                     ComboBox {
                         id: voiceBox
                         visible: Object.values(settings.cardFieldItems).includes("word_audio")
                         // edge-tts Mandarin voices (Microsoft's online text-to-speech)
                         readonly property var voices: [
-                            { value: "zh-CN-XiaoxiaoNeural", text: "Xiaoxiao · China · feminina" },
-                            { value: "zh-CN-XiaoyiNeural", text: "Xiaoyi · China · feminina" },
-                            { value: "zh-CN-YunxiNeural", text: "Yunxi · China · masculina" },
-                            { value: "zh-CN-YunjianNeural", text: "Yunjian · China · masculina" },
-                            { value: "zh-CN-YunyangNeural", text: "Yunyang · China · masculina" },
-                            { value: "zh-TW-HsiaoChenNeural", text: "HsiaoChen · Taiwan · feminina" },
-                            { value: "zh-TW-HsiaoYuNeural", text: "HsiaoYu · Taiwan · feminina" },
-                            { value: "zh-TW-YunJheNeural", text: "YunJhe · Taiwan · masculina" }
+                            { value: "zh-CN-XiaoxiaoNeural", text: "Xiaoxiao · China · female" },
+                            { value: "zh-CN-XiaoyiNeural", text: "Xiaoyi · China · female" },
+                            { value: "zh-CN-YunxiNeural", text: "Yunxi · China · male" },
+                            { value: "zh-CN-YunjianNeural", text: "Yunjian · China · male" },
+                            { value: "zh-CN-YunyangNeural", text: "Yunyang · China · male" },
+                            { value: "zh-TW-HsiaoChenNeural", text: "HsiaoChen · Taiwan · female" },
+                            { value: "zh-TW-HsiaoYuNeural", text: "HsiaoYu · Taiwan · female" },
+                            { value: "zh-TW-YunJheNeural", text: "YunJhe · Taiwan · male" }
                         ]
                         Layout.preferredWidth: 340
                         model: voices
@@ -286,7 +287,7 @@ Item {
                     spacing: 10
                     Hint {
                         Layout.topMargin: 22
-                        text: "Marque os que aparecem no pop-up. Aceita dicionários do Yomitan (.zip), de definições ou de frequência. Mudanças aqui valem na hora."
+                        text: "Check the ones shown in the popup. Takes Yomitan dictionaries (.zip), with definitions or frequencies. Changes here apply right away."
                     }
                     Repeater {
                         model: backend.dictionaries
@@ -304,9 +305,9 @@ Item {
                                     Text {
                                         color: Theme.faint
                                         font.pixelSize: 12
-                                        text: [modelData.terms ? modelData.terms.toLocaleString(Qt.locale("pt_BR"), "f", 0) + " definições" : "",
-                                               modelData.frequencies ? modelData.frequencies.toLocaleString(Qt.locale("pt_BR"), "f", 0) + " frequências" : ""]
-                                              .filter(x => x).join(" · ") + (modelData.builtin ? " · embutido" : "")
+                                        text: [modelData.terms ? modelData.terms.toLocaleString(Qt.locale("en_US"), "f", 0) + " definitions" : "",
+                                               modelData.frequencies ? modelData.frequencies.toLocaleString(Qt.locale("en_US"), "f", 0) + " frequencies" : ""]
+                                              .filter(x => x).join(" · ") + (modelData.builtin ? " · built-in" : "")
                                     }
                                 }
                                 AppButton { visible: !modelData.builtin; kind: "ghost"; iconName: "trash"; Accessible.name: "Remover " + modelData.title
@@ -315,7 +316,7 @@ Item {
                         }
                     }
                     RowLayout {
-                        AppButton { iconName: "plus"; text: "Importar dicionário…"; enabled: !backend.importingDictionary; onClicked: dictionaryDialog.open() }
+                        AppButton { iconName: "plus"; text: "Import dictionary…"; enabled: !backend.importingDictionary; onClicked: dictionaryDialog.open() }
                         BusyIndicator { running: backend.importingDictionary; visible: running; Layout.preferredHeight: 32; Layout.preferredWidth: 32 }
                     }
                     Hint { visible: backend.dictionaryMessage !== ""; text: backend.dictionaryMessage }
@@ -329,7 +330,7 @@ Item {
                 ColumnLayout {
                     x: 32; width: Math.min(parent.width - 64, 720)
                     spacing: 10
-                    Heading { text: "Tema"; Layout.topMargin: 22 }
+                    Heading { text: "Theme"; Layout.topMargin: 22 }
                     Flow {
                         Layout.fillWidth: true
                         spacing: 14
@@ -349,13 +350,13 @@ Item {
                                 Rectangle { x: 12; y: 14; width: 26; height: 26; radius: 6; color: modelData.accent
                                             Text { anchors.centerIn: parent; text: "矿"; color: modelData.accentInk; font.family: "Noto Sans CJK SC"; font.pixelSize: 13; font.bold: true } }
                                 Rectangle { x: 64; y: 14; width: 132; height: 52; radius: Math.min(8, modelData.radius); color: modelData.surface; border.color: modelData.line
-                                    Text { x: 10; y: 6; text: "4.163"; color: modelData.ink; font.family: modelData.fonts.heading; font.pixelSize: 20; font.weight: modelData.fonts.headingWeight }
-                                    Text { x: 10; y: 31; text: "conhecidas"; color: modelData.muted; font.pixelSize: 10 } }
+                                    Text { x: 10; y: 6; text: "4,163"; color: modelData.ink; font.family: modelData.fonts.heading; font.pixelSize: 20; font.weight: modelData.fonts.headingWeight }
+                                    Text { x: 10; y: 31; text: "known"; color: modelData.muted; font.pixelSize: 10 } }
                                 Text { x: 64; y: 74; text: "牛油果"; color: modelData.learning; font.family: modelData.fonts.han; font.pixelSize: 17 }
                                 Text { x: 120; y: 74; text: "吐司"; color: modelData.unknown; font.family: modelData.fonts.han; font.pixelSize: 17 }
                                 Rectangle { x: 64; y: 106; width: 70; height: 26; radius: Math.min(8, modelData.radius); color: modelData.accent
                                             Text { anchors.centerIn: parent; text: modelData.name; color: modelData.accentInk; font.pixelSize: 11; font.weight: Font.DemiBold } }
-                                Text { visible: swatch.current; x: 146; y: 111; text: "em uso"; color: modelData.muted; font.pixelSize: 11 }
+                                Text { visible: swatch.current; x: 146; y: 111; text: "in use"; color: modelData.muted; font.pixelSize: 11 }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: backend.setTheme(swatch.modelData.id) }
                             }
@@ -363,7 +364,7 @@ Item {
                     }
                     Hint {
                         Layout.topMargin: 8
-                        text: "Para criar um tema, copie um dos arquivos de src/ankiminer/themes/ para ~/.config/ankiminer/themes/ com outro nome e mude as cores. Ele aparece aqui na próxima vez que abrir o programa."
+                        text: "To make a theme, copy one of the files in src/ankiminer/themes/ to ~/.config/ankiminer/themes/ under another name and change the colors. It shows up here the next time you open the app."
                     }
                     Item { Layout.preferredHeight: 24 }
                 }
@@ -389,7 +390,7 @@ Item {
                     spacing: 10
                     Hint {
                         Layout.topMargin: 22
-                        text: "Com uma conta, o status das palavras, o histórico, as cartas criadas, a biblioteca e as preferências ficam iguais em todos os seus computadores. O programa continua funcionando sem internet."
+                        text: "With an account, word statuses, history, cards made, the library and preferences stay the same on all your computers. The app keeps working offline."
                     }
 
                     // logged in
@@ -401,19 +402,19 @@ Item {
                             id: loggedColumn
                             anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16 }
                             spacing: 4
-                            Text { text: "Conectado como " + backend.accountUser; color: Theme.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
+                            Text { text: "Signed in as " + backend.accountUser; color: Theme.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
                             Text { text: backend.accountServer; color: Theme.muted; font.pixelSize: 13 }
                             Text {
-                                text: backend.cloudBusy ? "Sincronizando…"
-                                    : backend.cloudLastSync ? "Última sincronização às " + backend.cloudLastSync
-                                    : "Sincroniza sozinho a cada 2 minutos"
+                                text: backend.cloudBusy ? "Syncing…"
+                                    : backend.cloudLastSync ? "Last synced at " + backend.cloudLastSync
+                                    : "Syncs on its own every 2 minutes"
                                 color: Theme.faint; font.pixelSize: 13; Layout.topMargin: 6
                             }
                             RowLayout {
                                 Layout.topMargin: 10
                                 spacing: 8
-                                AppButton { iconName: "sync"; text: "Sincronizar agora"; enabled: !backend.cloudBusy; onClicked: backend.cloudSync() }
-                                AppButton { kind: "ghost"; text: "Sair da conta"; onClicked: backend.accountLogout() }
+                                AppButton { iconName: "sync"; text: "Sync now"; enabled: !backend.cloudBusy; onClicked: backend.cloudSync() }
+                                AppButton { kind: "ghost"; text: "Sign out"; onClicked: backend.accountLogout() }
                             }
                         }
                     }
@@ -423,27 +424,27 @@ Item {
                         visible: !backend.accountLoggedIn
                         Layout.fillWidth: true
                         spacing: 10
-                        Heading { text: accountTab.registering ? "Criar conta" : "Entrar" }
+                        Heading { text: accountTab.registering ? "Create account" : "Sign in" }
                         AppField { id: serverField; Layout.fillWidth: true; iconName: "link"; placeholderText: "Servidor (https://…)"
                                    text: backend.accountServer; onAccepted: userField.forceActiveFocus() }
                         AppField { id: inviteField; visible: accountTab.registering; Layout.fillWidth: true
-                                   placeholderText: "Código de convite"; onAccepted: userField.forceActiveFocus() }
-                        AppField { id: userField; Layout.fillWidth: true; placeholderText: "Usuário"
+                                   placeholderText: "Invite code"; onAccepted: userField.forceActiveFocus() }
+                        AppField { id: userField; Layout.fillWidth: true; placeholderText: "Username"
                                    text: backend.accountUser; onAccepted: passwordField.forceActiveFocus() }
-                        AppField { id: passwordField; Layout.fillWidth: true; placeholderText: "Senha"
+                        AppField { id: passwordField; Layout.fillWidth: true; placeholderText: "Password"
                                    echoMode: TextInput.Password; onAccepted: accountTab.submit() }
                         RowLayout {
                             spacing: 8
                             AppButton {
                                 kind: "primary"
-                                text: accountTab.registering ? "Criar conta" : "Entrar"
+                                text: accountTab.registering ? "Create account" : "Sign in"
                                 enabled: !backend.cloudBusy && serverField.text && userField.text && passwordField.text
                                          && (!accountTab.registering || inviteField.text)
                                 onClicked: accountTab.submit()
                             }
                             AppButton {
                                 kind: "ghost"
-                                text: accountTab.registering ? "Já tenho conta" : "Tenho um convite"
+                                text: accountTab.registering ? "I have an account" : "I have an invite"
                                 onClicked: accountTab.registering = !accountTab.registering
                             }
                         }
@@ -457,6 +458,79 @@ Item {
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
+                    Item { Layout.preferredHeight: 24 }
+                }
+            }
+
+            // --- AI ---------------------------------------------------------------
+            ScrollView {
+                contentWidth: availableWidth
+                ColumnLayout {
+                    x: 32; width: Math.min(parent.width - 64, 560)
+                    spacing: 10
+                    Hint {
+                        Layout.topMargin: 22
+                        text: "The word popup can explain a word in the context of its sentence, and cards can take that explanation (Cards tab, \"AI explanation\"). It uses free online models: add a free API key from at least one provider. When one model is busy or out of its daily limit, the next one answers. Keys stay in the system keyring."
+                    }
+                    Repeater {
+                        model: backend.aiProviders
+                        Card {
+                            id: providerCard
+                            required property var modelData
+                            property string error: ""
+                            Layout.fillWidth: true
+                            implicitHeight: providerColumn.implicitHeight + 28
+                            ColumnLayout {
+                                id: providerColumn
+                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
+                                spacing: 8
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Heading { text: providerCard.modelData.name; Layout.topMargin: 0 }
+                                    Text { text: providerCard.modelData.hasKey ? "Key saved ✓" : "No key"; font.pixelSize: 13
+                                           color: providerCard.modelData.hasKey ? Theme.accent : Theme.muted; Layout.fillWidth: true }
+                                    AppButton { kind: "ghost"; text: "Get a free key"; iconName: "link"
+                                                onClicked: Qt.openUrlExternally(providerCard.modelData.keyUrl) }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    AppField {
+                                        id: keyField
+                                        Layout.fillWidth: true
+                                        echoMode: TextInput.Password
+                                        placeholderText: providerCard.modelData.hasKey ? "Paste a new key to replace it" : "Paste the API key"
+                                        onAccepted: saveKey.clicked()
+                                    }
+                                    AppButton {
+                                        id: saveKey
+                                        kind: "primary"
+                                        text: "Save key"
+                                        enabled: keyField.text.trim() !== ""
+                                        onClicked: {
+                                            providerCard.error = backend.setAiKey(providerCard.modelData.id, keyField.text)
+                                            if (!providerCard.error) keyField.text = ""
+                                        }
+                                    }
+                                    AppButton {
+                                        visible: providerCard.modelData.hasKey
+                                        kind: "ghost"
+                                        text: "Remove"
+                                        onClicked: providerCard.error = backend.setAiKey(providerCard.modelData.id, "")
+                                    }
+                                }
+                                Text { visible: providerCard.error !== ""; text: providerCard.error; color: Theme.unknown
+                                       font.pixelSize: 13; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                            }
+                        }
+                    }
+                    Heading { text: "Language of the explanations" }
+                    AppField {
+                        Layout.preferredWidth: 240
+                        text: backend.aiLanguage
+                        placeholderText: "English"
+                        onEditingFinished: if (text.trim() !== backend.aiLanguage) backend.setAiLanguage(text)
+                    }
+                    Hint { text: "Any language name the model understands, e.g. English, Português, Español." }
                     Item { Layout.preferredHeight: 24 }
                 }
             }

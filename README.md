@@ -12,6 +12,7 @@ AnkiMiner is a desktop app for learning Chinese by watching videos. It shows sub
 - Status read from Anki: a word is known when its card has an interval of at least 21 days (configurable).
 - Dictionary popup with pinyin, CC-CEDICT and Yomitan-format dictionaries, including frequency lists.
 - Anki cards through AnkiConnect with the sentence, the word, sentence audio, word audio and a screenshot.
+- Optional AI explanation of a word in the context of its sentence, in the popup and in a card field, using free online models (Groq or Z.ai, with your own free API key).
 - Subtitles shown in simplified Chinese, traditional Chinese or as in the original, with optional pinyin above them.
 - Subtitle list and video statistics: percentage known, i+1 sentences and the most frequent unknown words.
 - Library with the progress of each video.
@@ -52,10 +53,9 @@ uv run ankiminer
 
 ### First steps
 
-The interface is in Portuguese; the names in parentheses are the labels you will see.
-
 1. Open Anki with AnkiConnect installed.
-2. In Settings (Configurações), on the Anki tab, choose the note types and fields that hold your words.
-3. On the Cards tab (Cartas), choose the note type and deck for new cards and what goes in each field.
-4. On the Dictionaries tab (Dicionários), download CC-CEDICT or import a Yomitan dictionary (.zip).
-5. On the home screen, open a video or paste a YouTube link.
+2. In Settings, on the Anki tab, choose the note types and fields that hold your words.
+3. On the Cards tab, choose the note type and deck for new cards and what goes in each field.
+4. On the Dictionaries tab, download CC-CEDICT or import a Yomitan dictionary (.zip).
+5. Optional: on the AI tab, paste a free API key from [Groq](https://console.groq.com/keys) or [Z.ai](https://z.ai/manage-apikey/apikey-list) to get "Explain with AI" in the popup.
+6. On the home screen, open a video or paste a YouTube link.

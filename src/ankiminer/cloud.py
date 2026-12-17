@@ -16,7 +16,7 @@ import keyring
 from keyring.errors import KeyringError, PasswordDeleteError
 
 # settings that follow the account; the AnkiConnect address and the account itself stay per computer
-SYNCED_SETTINGS = ("theme", "show_pinyin", "tone_colors", "subtitle_script", "known_interval_days", "anki_note_fields", "card")
+SYNCED_SETTINGS = ("theme", "show_pinyin", "tone_colors", "subtitle_script", "ai_language", "known_interval_days", "anki_note_fields", "card")
 KEYRING_SERVICE = "ankiminer"
 EPOCH = "1970-01-01T00:00:00+00:00"  # edit time of items queued by a first sync: a copy on the server wins
 BATCH = 1000  # the server's limit per push and pull
@@ -38,7 +38,7 @@ def check_server(url: str) -> str:
         return url
     if parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1"):
         return url
-    raise CloudError("O endereço do servidor precisa começar com https://")
+    raise CloudError("The server address must start with https://")
 
 
 class Client:
@@ -60,7 +60,7 @@ class Client:
         except PasswordDeleteError:
             return None
         except KeyringError as e:
-            raise CloudError(f"Não consegui usar o chaveiro do sistema (gnome-keyring ou KWallet): {e}") from e
+            raise CloudError(f"Couldn't use the system keyring (gnome-keyring or KWallet): {e}") from e
 
     def _store(self, tokens: dict) -> None:
         self._access = tokens["access_token"]
@@ -85,25 +85,25 @@ class Client:
             return e.code, None
         except (urllib.error.URLError, OSError) as e:
             reason = getattr(e, "reason", e)
-            raise CloudError(f"Não consegui falar com o servidor ({reason}).") from e
+            raise CloudError(f"Couldn't reach the server ({reason}).") from e
 
     @staticmethod
     def _check(status: int, messages: dict[int, str]) -> None:
         if status >= 400:
-            raise CloudError(messages.get(status) or (f"O servidor está fora do ar (erro {status})." if status >= 500
-                                                      else f"O servidor recusou o pedido (erro {status})."))
+            raise CloudError(messages.get(status) or (f"The server is down (error {status})." if status >= 500
+                                                      else f"The server refused the request (error {status})."))
 
     def login(self, password: str) -> None:
         status, data = self._http("POST", "/auth/login", {"username": self.username, "password": password})
-        self._check(status, {401: "Usuário ou senha errados.", 422: "Usuário ou senha errados.",
-                             429: "Muitas tentativas erradas. Espere 15 minutos e tente de novo."})
+        self._check(status, {401: "Wrong username or password.", 422: "Wrong username or password.",
+                             429: "Too many failed attempts. Wait 15 minutes and try again."})
         self._store(data)
 
     def register(self, invite: str, password: str) -> None:
         status, data = self._http("POST", "/auth/register",
                                   {"invite": invite.strip(), "username": self.username, "password": password})
-        self._check(status, {400: "Convite inválido, vencido ou já usado.", 409: "Esse nome de usuário já existe.",
-                             422: "Usuário: 3 a 32 letras minúsculas, números ou _. Senha: pelo menos 8 caracteres."})
+        self._check(status, {400: "Invite invalid, expired or already used.", 409: "That username is taken.",
+                             422: "Username: 3 to 32 lowercase letters, digits or _. Password: at least 8 characters."})
         self._store(data)
 
     def logout(self) -> None:
@@ -119,11 +119,11 @@ class Client:
     def _refresh(self) -> None:
         token = self._keyring(keyring.get_password)
         if not token:
-            raise LoggedOut("Entre na sua conta de novo.")
+            raise LoggedOut("Sign in to your account again.")
         status, data = self._http("POST", "/auth/refresh", {"refresh_token": token})
         if status == 401:
             self._forget()
-            raise LoggedOut("Seu login expirou. Entre na conta de novo.")
+            raise LoggedOut("Your login expired. Sign in again.")
         self._check(status, {})
         self._store(data)
 
@@ -136,7 +136,7 @@ class Client:
                 if status == 401 and attempt == 1:  # access token expired (15 min): refresh once
                     self._access = None
                     continue
-                self._check(status, {422: "O servidor recusou os dados enviados (versões diferentes do app?)."})
+                self._check(status, {422: "The server refused the data sent (different app versions?)."})
                 return data
 
     def push(self, changes: list[dict]) -> dict:

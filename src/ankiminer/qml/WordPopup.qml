@@ -58,12 +58,31 @@ Popup {
         end = w.end
         ankiNotes = []
         backend.findAnkiNotes(word)
+        aiText = backend.cachedExplanation(displaySentence.substring(start, end), displaySentence)
+        aiError = ""
+        aiBusy = false
+    }
+
+    // AI explanation of the word in this sentence (cached: the card's "AI explanation" field reuses it)
+    property string aiText: ""
+    property string aiError: ""
+    property bool aiBusy: false
+    function explain() {
+        aiError = ""
+        aiBusy = true
+        backend.explainWord(displayed, displaySentence)
     }
 
     property var ankiNotes: []  // Anki notes that already hold the word
     Connections {
         target: backend
         function onAnkiNotesFound(found, ids) { if (found === popup.word) popup.ankiNotes = ids }
+        function onWordExplained(word, sentence, text, error) {
+            if (word !== popup.displayed || sentence !== popup.displaySentence) return
+            popup.aiBusy = false
+            popup.aiText = text
+            popup.aiError = error
+        }
         function onCardExportChanged() {  // a card just made for this word: look again
             if (popup.opened && !backend.exportingCard) backend.findAnkiNotes(popup.word)
         }
@@ -121,7 +140,7 @@ Popup {
                     Layout.alignment: Qt.AlignTop
                     Layout.topMargin: 4
                     kind: "primary"
-                    text: "Criar carta"
+                    text: "Create card"
                     shortcutHint: "E"
                     enabled: !backend.exportingCard
                     onClicked: popup.exportRequested()
@@ -141,16 +160,61 @@ Popup {
                     Icon { glyph: "cards"; color: Theme.accent; sourceSize: Qt.size(16, 16) }
                     Text {
                         Layout.fillWidth: true
-                        text: popup.ankiNotes.length === 1 ? "Já está no Anki" : "Já está no Anki em " + popup.ankiNotes.length + " notas"
+                        text: popup.ankiNotes.length === 1 ? "Already in Anki" : "Already in Anki in " + popup.ankiNotes.length + " notes"
                         color: Theme.ink
                         font.pixelSize: 13
                         elide: Text.ElideRight
                     }
                     AppButton {
                         kind: "ghost"
-                        text: "Abrir no Anki"
+                        text: "Open in Anki"
                         implicitHeight: 32
                         onClicked: backend.openAnkiNotes(popup.ankiNotes)
+                    }
+                }
+            }
+
+            Rectangle {  // AI explanation
+                Layout.fillWidth: true
+                visible: backend.aiReady || popup.aiText !== ""
+                implicitHeight: aiColumn.implicitHeight + 20
+                radius: Math.max(4, Theme.radius - 2)
+                color: Theme.surface2
+                ColumnLayout {
+                    id: aiColumn
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10; leftMargin: 12 }
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: popup.aiText === ""
+                        Text {
+                            Layout.fillWidth: true
+                            text: popup.aiBusy ? "Asking the AI…" : popup.aiError || "What does it mean in this sentence?"
+                            color: popup.aiError && !popup.aiBusy ? Theme.status.unknown : Theme.muted
+                            font.pixelSize: 13
+                            wrapMode: Text.Wrap
+                        }
+                        AppButton {
+                            kind: "secondary"
+                            text: popup.aiError ? "Try again" : "Explain with AI"
+                            implicitHeight: 32
+                            enabled: !popup.aiBusy
+                            onClicked: popup.explain()
+                        }
+                    }
+                    Text {
+                        visible: popup.aiText !== ""
+                        text: "AI EXPLANATION"
+                        color: Theme.faint; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 0.6
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: popup.aiText !== ""
+                        text: popup.aiText
+                        color: Theme.ink
+                        font.pixelSize: 14
+                        lineHeight: 1.1
+                        wrapMode: Text.Wrap
                     }
                 }
             }
@@ -208,7 +272,7 @@ Popup {
 
             Muted {
                 visible: popup.info.dictionaries.length === 0
-                text: "Não está em nenhum dicionário ativo." + (popup.parts.length ? " Partes:" : "")
+                text: "Not in any enabled dictionary." + (popup.parts.length ? " Parts:" : "")
             }
             Repeater {
                 model: popup.info.dictionaries.length === 0 ? popup.parts : []
@@ -266,7 +330,7 @@ Popup {
                 }
             }
 
-            Muted { visible: otherWords.count > 0; text: "Outras palavras aqui"; Layout.topMargin: 2 }
+            Muted { visible: otherWords.count > 0; text: "Other words here"; Layout.topMargin: 2 }
             Flow {
                 Layout.fillWidth: true
                 spacing: 6

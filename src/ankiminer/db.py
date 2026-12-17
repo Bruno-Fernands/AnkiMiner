@@ -79,6 +79,15 @@ CREATE TABLE IF NOT EXISTS sync_state (
     name TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+-- AI explanations of a word in its sentence (ai.py): asked once, reused by the popup and the card
+CREATE TABLE IF NOT EXISTS ai_explanations (
+    word TEXT NOT NULL,
+    sentence TEXT NOT NULL,
+    text TEXT NOT NULL,
+    model TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (word, sentence)
+);
 """
 
 
@@ -172,6 +181,17 @@ def add_card(con: sqlite3.Connection, created_at: str, word: str, note_id: int) 
 def card_note_ids(con: sqlite3.Connection, word: str) -> list[int]:
     """Anki notes of the cards AnkiMiner made for this word."""
     return [r[0] for r in con.execute("SELECT DISTINCT anki_note_id FROM cards WHERE word = ? AND anki_note_id IS NOT NULL", (word,))]
+
+
+def ai_explanation(con: sqlite3.Connection, word: str, sentence: str) -> str:
+    row = con.execute("SELECT text FROM ai_explanations WHERE word = ? AND sentence = ?", (word, sentence)).fetchone()
+    return row[0] if row else ""
+
+
+def save_ai_explanation(con: sqlite3.Connection, word: str, sentence: str, text: str, model: str) -> None:
+    with con:
+        con.execute("INSERT OR REPLACE INTO ai_explanations VALUES (?, ?, ?, ?, ?)",
+                    (word, sentence, text, model, datetime.now().isoformat(timespec="seconds")))
 
 
 def add_watch_session(con: sqlite3.Connection, started_at: str, seconds: float) -> None:
