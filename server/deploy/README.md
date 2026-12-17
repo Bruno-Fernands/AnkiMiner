@@ -62,7 +62,7 @@ sudo docker ps --format '{{.Names}}' | grep ankiminer           # the api contai
 sudo docker exec -it ix-ankiminer-api-1 ankiminer-admin invite   # use the name shown above
 ```
 
-In AnkiMiner: *Configurações → Conta → Tenho um convite* (Settings → Account → I have an invite),
+In AnkiMiner: *Settings → Account → I have an invite*,
 server `https://ankiminer.brunosadam.com.br`.
 
 Other commands: `ankiminer-admin users`, `ankiminer-admin reset-password <username>`.

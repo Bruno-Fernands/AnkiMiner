@@ -127,7 +127,7 @@ def import_yomitan(con: sqlite3.Connection, zip_path: Path) -> dict:
         z = zipfile.ZipFile(zip_path)
         index = json.loads(z.read("index.json"))
     except (zipfile.BadZipFile, KeyError, ValueError) as e:
-        raise DictionaryError("não é um dicionário do Yomitan (falta index.json)") from e
+        raise DictionaryError("not a Yomitan dictionary (no index.json)") from e
     title = str(index.get("title") or Path(zip_path).stem)
 
     terms, freqs = [], []
@@ -144,7 +144,7 @@ def import_yomitan(con: sqlite3.Connection, zip_path: Path) -> dict:
                     score = entry[4] if isinstance(entry[4], int) else 0
                     terms.append((entry[0], entry[1] or "", "", json.dumps(lines, ensure_ascii=False), score))
     if not terms and not freqs:
-        raise DictionaryError(f"“{title}” não tem definições nem frequências")
+        raise DictionaryError(f"“{title}” has no definitions or frequencies")
     dict_id = _store(con, title, False, terms, freqs)
     return {"id": dict_id, "title": title, "terms": len(terms), "frequencies": len(freqs)}
 

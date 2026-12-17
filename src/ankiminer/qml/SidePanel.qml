@@ -39,7 +39,7 @@ Rectangle {
             Layout.margins: 10
             spacing: 4
             Repeater {
-                model: ["Legendas", "Estatísticas"]
+                model: ["Subtitles", "Statistics"]
                 Rectangle {
                     required property string modelData
                     required property int index
@@ -105,7 +105,7 @@ Rectangle {
                     visible: panel.lines.length === 0
                     anchors { fill: parent; margins: 20 }
                     wrapMode: Text.WordWrap
-                    text: backend.videoStatsMessage || "Sem legenda."
+                    text: backend.videoStatsMessage || "No subtitles."
                     color: Theme.muted
                     font.pixelSize: 13
                 }

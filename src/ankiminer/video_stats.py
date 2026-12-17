@@ -28,7 +28,7 @@ class SubtitleError(Exception):
 def load_lines(video_path: str, track: dict) -> list[tuple[float, str]]:
     """(start seconds, text) for every subtitle line of an mpv track (external file or embedded stream)."""
     if track.get("codec") in _BITMAP_CODECS:
-        raise SubtitleError("legenda em imagem (sem texto)")
+        raise SubtitleError("image-based subtitles (no text)")
     if track.get("external"):
         subs = _read_file(Path(track["externalFilename"]))
     else:
@@ -38,7 +38,7 @@ def load_lines(video_path: str, track: dict) -> list[tuple[float, str]]:
             capture_output=True, text=True, timeout=120,
         )
         if out.returncode != 0:
-            raise SubtitleError(out.stderr.strip() or "ffmpeg falhou ao extrair a legenda")
+            raise SubtitleError(out.stderr.strip() or "ffmpeg failed to extract the subtitles")
         subs = pysubs2.SSAFile.from_string(out.stdout)
 
     lines, seen = [], set()
@@ -67,7 +67,7 @@ def decode(data: bytes) -> str:
             continue
         candidates.append((sum(ch in _COMMON for ch in text), text))
     if not candidates:
-        raise SubtitleError("codificação da legenda não reconhecida")
+        raise SubtitleError("unrecognized subtitle encoding")
     return max(candidates, key=lambda c: c[0])[1]  # ties keep gb18030, the more common one
 
 

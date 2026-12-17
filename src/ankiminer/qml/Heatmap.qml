@@ -23,7 +23,7 @@ Grid {
             width: heat.cell; height: heat.cell; radius: 3
             color: lvl === 0 ? Theme.surface2 : Theme.alpha(Theme.accent, [0, 0.25, 0.5, 0.75, 1][lvl])
             HoverHandler { id: h }
-            ToolTip.text: modelData.date + " · " + Math.round(modelData.seconds / 60) + " min · " + modelData.cards + " cartas"
+            ToolTip.text: modelData.date + " · " + Math.round(modelData.seconds / 60) + " min · " + modelData.cards + " cards"
             ToolTip.visible: h.hovered
         }
     }

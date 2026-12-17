@@ -45,5 +45,5 @@ FastAPI + SQLAlchemy + Alembic on PostgreSQL (`server/src/ankiminer_server/`): `
 
 ## Conventions
 
-- The app's UI strings and user-facing error messages are in Portuguese (pt-BR); code, comments and all documentation (READMEs, guides) are in English.
+- Everything is in English: UI strings, user-facing error messages, code, comments and documentation.
 - Known limits are marked with `# shortcut: <limit>, <when to revisit>` comments.

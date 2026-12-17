@@ -1,7 +1,7 @@
 [project]
 name = "ankiminer"
 version = "0.1.0"
-description = "Minerador de vocabulário chinês em vídeos para o Anki"
+description = "Mine Chinese vocabulary from videos into Anki"
 authors = [
     { name = "Bruno-Fernands", email = "bruno.bf@ges.inatel.br" }
 ]

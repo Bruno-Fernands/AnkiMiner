@@ -19,8 +19,8 @@ Item {
                 Layout.topMargin: 24
                 Layout.leftMargin: 32
                 Layout.rightMargin: 32
-                PageTitle { text: "Biblioteca"; Layout.fillWidth: true }
-                Text { text: backend.library.length + (backend.library.length === 1 ? " vídeo" : " vídeos"); color: Theme.muted; font.pixelSize: 13 }
+                PageTitle { text: "Library"; Layout.fillWidth: true }
+                Text { text: backend.library.length + (backend.library.length === 1 ? " video" : " videos"); color: Theme.muted; font.pixelSize: 13 }
             }
 
             GridLayout {
@@ -48,7 +48,7 @@ Item {
             Text {
                 visible: backend.library.length === 0
                 Layout.leftMargin: 32
-                text: "Os vídeos que você abrir aparecem aqui."
+                text: "Videos you open show up here."
                 color: Theme.muted
                 font.pixelSize: 13
             }

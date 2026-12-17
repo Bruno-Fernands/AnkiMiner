@@ -10,8 +10,8 @@ Item {
 
     readonly property var act: { backend.hoursWatched; backend.cardsMade; return backend.activity() }
 
-    function hours(seconds) { return (seconds / 3600).toLocaleString(Qt.locale("pt_BR"), "f", 1) + " h" }
-    function number(n) { return Number(n).toLocaleString(Qt.locale("pt_BR"), "f", 0) }
+    function hours(seconds) { return (seconds / 3600).toLocaleString(Qt.locale("en_US"), "f", 1) + " h" }
+    function number(n) { return Number(n).toLocaleString(Qt.locale("en_US"), "f", 0) }
 
     component Metric: Card {
         property string label
@@ -51,18 +51,18 @@ Item {
                 Layout.leftMargin: 32
                 Layout.rightMargin: 32
                 spacing: 8
-                PageTitle { text: "Início"; Layout.fillWidth: true }
+                PageTitle { text: "Home"; Layout.fillWidth: true }
                 AppField {
                     id: youtubeField
                     objectName: "youtubeField"
                     Layout.preferredWidth: 340
                     iconName: "link"
-                    placeholderText: backend.youtubeBusy ? "Buscando o vídeo…" : "Cole um link do YouTube e aperte Enter"
+                    placeholderText: backend.youtubeBusy ? "Fetching the video…" : "Paste a YouTube link and press Enter"
                     enabled: !backend.youtubeBusy
                     onAccepted: backend.openYoutube(text)
                     Connections { target: backend; function onYoutubeReady() { youtubeField.clear() } }
                 }
-                AppButton { kind: "primary"; iconName: "play"; text: "Abrir vídeo"; onClicked: home.openFileRequested() }
+                AppButton { kind: "primary"; iconName: "play"; text: "Open video"; onClicked: home.openFileRequested() }
             }
             Text {
                 visible: backend.youtubeMessage !== ""
@@ -83,12 +83,12 @@ Item {
                 Layout.rightMargin: 32
                 spacing: 14
                 Metric {
-                    label: "Palavras conhecidas"; value: home.number(backend.knownWords)
-                    hint: "intervalo ≥ " + backend.knownIntervalDays + " dias" + (backend.ignoredWords ? " · " + backend.ignoredWords + " ignoradas" : "")
+                    label: "Known words"; value: home.number(backend.knownWords)
+                    hint: "interval ≥ " + backend.knownIntervalDays + " days" + (backend.ignoredWords ? " · " + backend.ignoredWords + " ignored" : "")
                 }
-                Metric { label: "Aprendendo"; value: home.number(backend.learningWords); hint: "inclui cartas ainda não estudadas" }
-                Metric { label: "Horas no player"; value: home.hours(backend.hoursWatched * 3600); strong: home.hours(home.act.weekSeconds); hint: "esta semana" }
-                Metric { label: "Cartas criadas"; value: home.number(backend.cardsMade); strong: String(home.act.weekCards); hint: "esta semana" }
+                Metric { label: "Learning"; value: home.number(backend.learningWords); hint: "includes cards not studied yet" }
+                Metric { label: "Hours in the player"; value: home.hours(backend.hoursWatched * 3600); strong: home.hours(home.act.weekSeconds); hint: "this week" }
+                Metric { label: "Cards made"; value: home.number(backend.cardsMade); strong: String(home.act.weekCards); hint: "this week" }
             }
 
             Card {  // what to do when Anki is missing
@@ -104,8 +104,8 @@ Item {
                     wrapMode: Text.WordWrap
                     color: Theme.ink
                     font.pixelSize: 13
-                    text: "Não encontrei o AnkiConnect em " + backend.ankiUrl
-                          + ". Abra o Anki com o add-on AnkiConnect (código 2055492159) para ler suas palavras e criar cartas."
+                    text: "Couldn't find AnkiConnect at " + backend.ankiUrl
+                          + ". Open Anki with the AnkiConnect add-on (code 2055492159) to read your words and make cards."
                 }
             }
 
@@ -116,8 +116,8 @@ Item {
                 spacing: 12
                 SectionLabel {
                     Layout.fillWidth: true
-                    text: "Continuar"
-                    note: backend.library.length > 3 ? "ver biblioteca →" : ""
+                    text: "Continue watching"
+                    note: backend.library.length > 3 ? "see library →" : ""
                     noteIsLink: true
                     onNoteClicked: home.libraryRequested()
                 }
@@ -150,8 +150,8 @@ Item {
                     Column {
                         anchors.centerIn: parent
                         spacing: 6
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Nenhum vídeo ainda"; color: Theme.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
-                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Abra um vídeo do computador ou cole um link do YouTube. Ele aparece aqui para você continuar de onde parou."
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "No videos yet"; color: Theme.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Open a video from your computer or paste a YouTube link. It shows up here so you can pick up where you left off."
                                color: Theme.muted; font.pixelSize: 13 }
                     }
                 }
@@ -173,15 +173,15 @@ Item {
                         id: activity
                         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 18; topMargin: 16 }
                         spacing: 12
-                        SectionLabel { Layout.fillWidth: true; text: "Atividade"; note: "últimos 6 meses" }
+                        SectionLabel { Layout.fillWidth: true; text: "Activity"; note: "last 6 months" }
                         Heatmap { days: home.act.days; Layout.alignment: Qt.AlignLeft }
                         Text {
                             textFormat: Text.StyledText
                             color: Theme.muted
                             font.pixelSize: 12
-                            text: '<b><font color="' + Theme.ink + '">' + home.hours(home.act.totalSeconds) + "</font></b> assistidas &nbsp;&nbsp; "
-                                  + '<b><font color="' + Theme.ink + '">' + home.act.totalCards + "</font></b> cartas &nbsp;&nbsp; "
-                                  + '<b><font color="' + Theme.ink + '">' + home.act.streak + (home.act.streak === 1 ? " dia" : " dias") + "</font></b> seguidos"
+                            text: '<b><font color="' + Theme.ink + '">' + home.hours(home.act.totalSeconds) + "</font></b> watched &nbsp;&nbsp; "
+                                  + '<b><font color="' + Theme.ink + '">' + home.act.totalCards + "</font></b> cards &nbsp;&nbsp; "
+                                  + '<b><font color="' + Theme.ink + '">' + home.act.streak + (home.act.streak === 1 ? " day" : " days") + "</font></b> in a row"
                         }
                     }
                 }
@@ -195,11 +195,11 @@ Item {
                         id: unknownCol
                         anchors { left: parent.left; right: parent.right; top: parent.top; margins: 18; topMargin: 16 }
                         spacing: 0
-                        SectionLabel { Layout.fillWidth: true; Layout.bottomMargin: 6; text: "Desconhecidas que mais aparecem"; note: "na sua biblioteca" }
+                        SectionLabel { Layout.fillWidth: true; Layout.bottomMargin: 6; text: "Most frequent unknown words"; note: "in your library" }
                         Text {
                             visible: backend.libraryUnknown.length === 0
                             Layout.topMargin: 8
-                            text: "Aparecem aqui depois que você abrir vídeos com legenda."
+                            text: "They show up here once you open videos with subtitles."
                             color: Theme.faint
                             font.pixelSize: 13
                         }

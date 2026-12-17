@@ -53,7 +53,7 @@ Card {
                 width: srcText.implicitWidth + 14; height: 20; radius: 4
                 color: "#a6000000"
                 Text { id: srcText; anchors.centerIn: parent; color: "white"; font.pixelSize: 11; font.weight: Font.Medium
-                       text: card.media.kind === "youtube" ? "YouTube" : "arquivo local" }
+                       text: card.media.kind === "youtube" ? "YouTube" : "local file" }
             }
             Rectangle {  // where you stopped
                 visible: card.media.duration > 0
@@ -112,13 +112,13 @@ Card {
                     Rectangle { height: parent.height; width: Math.max(2, card.width * 0.6 * card.media.learningShare); color: Theme.learning }
                 }
             }
-            Text { text: card.media.oneUnknown + " frases i+1"; color: Theme.muted; font.pixelSize: 12 }
+            Text { text: card.media.oneUnknown + " i+1 sentences"; color: Theme.muted; font.pixelSize: 12 }
         }
         Text {
             visible: !card.media.hasChinese
             Layout.margins: 6
             Layout.topMargin: 8
-            text: "sem legenda analisada"
+            text: "no subtitles analyzed"
             color: Theme.faint
             font.pixelSize: 12
         }

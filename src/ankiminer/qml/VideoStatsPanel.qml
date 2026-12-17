@@ -42,7 +42,7 @@ ScrollView {
             Text { Layout.topMargin: 16; text: Math.round(100 * (panel.stats.coverage || 0)) + "%"; color: Theme.ink
                    font.family: Theme.fontHeading; font.pixelSize: 44; font.weight: Theme.headingWeight }
             Text { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 13
-                   text: "das palavras faladas você já conhece (contando repetições)" }
+                   text: "of the spoken words you already know (counting repeats)" }
             Rectangle {
                 Layout.fillWidth: true
                 height: 6; radius: 3
@@ -50,26 +50,26 @@ ScrollView {
                 Rectangle { height: parent.height; radius: 3; color: Theme.accent; width: parent.width * (panel.stats.coverage || 0) }
             }
 
-            Heading { text: "PALAVRAS DIFERENTES · " + (panel.stats.uniqueWords || 0) }
+            Heading { text: "UNIQUE WORDS · " + (panel.stats.uniqueWords || 0) }
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 textFormat: Text.StyledText
                 font.pixelSize: 13
                 color: Theme.ink
-                text: '<font color="' + Theme.ink + '">' + (panel.stats.uniqueKnown || 0) + " conhecidas</font> · "
-                    + '<font color="' + Theme.learning + '">' + (panel.stats.uniqueLearning || 0) + " aprendendo</font> · "
-                    + '<font color="' + Theme.unknown + '">' + (panel.stats.uniqueUnknown || 0) + " desconhecidas</font>"
+                text: '<font color="' + Theme.ink + '">' + (panel.stats.uniqueKnown || 0) + " known</font> · "
+                    + '<font color="' + Theme.learning + '">' + (panel.stats.uniqueLearning || 0) + " learning</font> · "
+                    + '<font color="' + Theme.unknown + '">' + (panel.stats.uniqueUnknown || 0) + " unknown</font>"
             }
 
-            Heading { text: "FRASES" }
+            Heading { text: "SENTENCES" }
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Theme.ink
                 font.pixelSize: 13
-                text: (panel.stats.comprehensibleLines || 0) + " de " + (panel.stats.lines || 0)
-                      + " sem palavra desconhecida (" + panel.percent(panel.stats.comprehensibleLines, panel.stats.lines) + ")"
+                text: (panel.stats.comprehensibleLines || 0) + " of " + (panel.stats.lines || 0)
+                      + " with no unknown word (" + panel.percent(panel.stats.comprehensibleLines, panel.stats.lines) + ")"
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -78,10 +78,10 @@ ScrollView {
                     wrapMode: Text.Wrap
                     color: Theme.ink
                     font.pixelSize: 13
-                    text: (panel.stats.oneUnknownLines || []).length + " com uma só desconhecida — boas para minerar"
+                    text: (panel.stats.oneUnknownLines || []).length + " with a single unknown word — good for mining"
                 }
                 AppButton {
-                    text: "Próxima"
+                    text: "Next"
                     shortcutHint: "N"
                     implicitHeight: 32
                     enabled: (panel.stats.oneUnknownLines || []).length > 0
@@ -89,7 +89,7 @@ ScrollView {
                 }
             }
 
-            Heading { visible: (panel.stats.topUnknown || []).length > 0; text: "DESCONHECIDAS MAIS FREQUENTES" }
+            Heading { visible: (panel.stats.topUnknown || []).length > 0; text: "MOST FREQUENT UNKNOWN WORDS" }
             Repeater {
                 model: panel.stats.topUnknown || []
                 Rectangle {
@@ -107,7 +107,7 @@ ScrollView {
                     HoverHandler { id: wordHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: panel.seekRequested(modelData.firstAt) }
                     ToolTip.visible: wordHover.hovered
-                    ToolTip.text: "Ir para a primeira vez que aparece"
+                    ToolTip.text: "Jump to where it first appears"
                 }
             }
             Item { Layout.preferredHeight: 16 }

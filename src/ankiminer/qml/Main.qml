@@ -90,9 +90,9 @@ ApplicationWindow {
                     Text { text: "AnkiMiner"; color: Theme.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
                 }
 
-                NavItem { pageId: "home"; label: "Início"; iconName: "home" }
-                NavItem { pageId: "library"; label: "Biblioteca"; iconName: "library" }
-                NavItem { pageId: "settings"; label: "Configurações"; iconName: "settings" }
+                NavItem { pageId: "home"; label: "Home"; iconName: "home" }
+                NavItem { pageId: "library"; label: "Library"; iconName: "library" }
+                NavItem { pageId: "settings"; label: "Settings"; iconName: "settings" }
 
                 Item { Layout.fillHeight: true }
 
@@ -115,7 +115,7 @@ ApplicationWindow {
                             id: ankiCol
                             Layout.fillWidth: true
                             spacing: 1
-                            Text { text: backend.ankiConnected ? "Anki conectado" : "Anki desconectado"; color: Theme.ink; font.pixelSize: 13; font.weight: Font.Medium }
+                            Text { text: backend.ankiConnected ? "Anki connected" : "Anki disconnected"; color: Theme.ink; font.pixelSize: 13; font.weight: Font.Medium }
                             Text {
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
@@ -123,7 +123,7 @@ ApplicationWindow {
                                 elide: Text.ElideRight
                                 color: Theme.muted
                                 font.pixelSize: 12
-                                text: backend.syncing ? "lendo cartas…" : backend.syncMessage || (backend.ankiConnected ? "clique para sincronizar" : "abra o Anki")
+                                text: backend.syncing ? "reading cards…" : backend.syncMessage || (backend.ankiConnected ? "click to sync" : "open Anki")
                             }
                         }
                         Icon { visible: backend.ankiConnected; glyph: "sync"; color: Theme.faint; sourceSize: Qt.size(14, 14); Layout.alignment: Qt.AlignTop
@@ -152,8 +152,8 @@ ApplicationWindow {
     FileDialog {
         id: videoDialog
         objectName: "videoDialog"
-        title: "Escolha um vídeo"
-        nameFilters: ["Vídeos (*.mp4 *.mkv *.webm *.avi *.mov *.m4v *.ts *.flv)", "Todos os arquivos (*)"]
+        title: "Choose a video"
+        nameFilters: ["Videos (*.mp4 *.mkv *.webm *.avi *.mov *.m4v *.ts *.flv)", "All files (*)"]
         onAccepted: win.openPlayer(selectedFile, { mediaKind: "file" })
     }
 
