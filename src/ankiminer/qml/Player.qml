@@ -48,16 +48,14 @@ ApplicationWindow {
             : escapeHtml(t.text)).join("")
     }
 
-    // The selected word of the subtitle (underlined): keys 1-4 and E act on it, Q / W move it.
-    // It follows the mouse, and each new line starts on its first unknown word.
+    // The selected word of the subtitle (underlined, or boxed in tone mode): keys 1-4 and E act on it.
+    // The mouse selects the word under it and clears the selection when it leaves; Q / W select by
+    // keyboard, from the line's last / first word when nothing is selected. A new line starts with none.
     property int selectedToken: -1
-    function firstSelectable(tokens) {
-        const unknown = tokens.findIndex(t => t.word && t.status === "unknown")
-        return unknown >= 0 ? unknown : tokens.findIndex(t => t.word)
-    }
     function moveSelection(step) {
         const tokens = subtitleText.parsed.tokens
-        for (let i = selectedToken + step; i >= 0 && i < tokens.length; i += step)
+        const from = selectedToken >= 0 ? selectedToken : (step > 0 ? -1 : tokens.length)
+        for (let i = from + step; i >= 0 && i < tokens.length; i += step)
             if (tokens[i].word) { selectedToken = i; return }
     }
     function selectedWord() {  // the popup's word when it is open, else the selected one
@@ -293,10 +291,10 @@ ApplicationWindow {
                             const t = parsed.tokens[playerWindow.selectedToken]
                             if (plain !== selectionLine || !t || !t.word) {  // a new line (or one just segmented)
                                 selectionLine = plain
-                                playerWindow.selectedToken = playerWindow.firstSelectable(parsed.tokens)
+                                playerWindow.selectedToken = -1
                             }
                         }
-                        onHoveredLinkChanged: if (hoveredLink !== "") playerWindow.selectedToken = parseInt(hoveredLink)
+                        onHoveredLinkChanged: playerWindow.selectedToken = hoveredLink !== "" ? parseInt(hoveredLink) : -1
                         onLinkActivated: link => playerWindow.openWord(parseInt(link), lastMouse.x)
                         HoverHandler {
                             cursorShape: subtitleText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
