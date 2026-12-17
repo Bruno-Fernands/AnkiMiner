@@ -257,6 +257,10 @@ readings = {"觉得": "jué de", "事情": "shì qing"}.get
 toks = chinese.tokenize("我觉得，这件事情说得对", opencc.OpenCC("t2s").convert)[1]
 assert chinese.sentence_pinyin(toks, readings) == "wǒ juéde， zhèjiàn shìqing shuōdeduì", chinese.sentence_pinyin(toks, readings)
 assert chinese.pinyin("得", readings) == "de" and chinese.pinyin("说", readings) == "shuō"
+# tone colours: same reading as the pinyin, neutral = 5, ü with a mark still counts
+assert chinese.tones("事情", readings) == [4, 5] and chinese.tones("说得对", readings) == [1, 5, 4]
+assert chinese.tones("绿", readings) == [4] and chinese.tones("的", readings) == [5]
+assert chinese.tones("觉得", {"觉得": "juéde"}.get) == [2, 5]  # reading without spaces: per character from pypinyin
 
 from ankiminer import youtube
 

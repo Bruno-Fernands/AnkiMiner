@@ -323,6 +323,7 @@ class Backend(QObject):
         sentence, tokens = chinese.tokenize(display_text, _to_simplified)
         for t in tokens:
             t["status"] = self._status(t["word"])
+            t["tones"] = chinese.tones(t["word"], self._reading_of) if t["word"] else []
         return {"sentence": sentence, "tokens": tokens}
 
     @Slot(str, str, result="QVariantMap")
@@ -589,6 +590,12 @@ class Backend(QObject):
         self._save_config()
         self.settingsChanged.emit()
 
+    @Slot(bool)
+    def setToneColors(self, on: bool):
+        self._cfg["tone_colors"] = on
+        self._save_config()
+        self.settingsChanged.emit()
+
     @Slot(str, str, result=str)
     def convertScript(self, text: str, script: str) -> str:
         converter = _SCRIPT_CONVERTERS.get(script)
@@ -740,6 +747,7 @@ class Backend(QObject):
     knownIntervalDays = _setting("known_interval_days", int, settingsChanged)
     subtitleScript = _setting("subtitle_script", str, settingsChanged)
     showPinyin = _setting("show_pinyin", bool, settingsChanged)
+    toneColors = _setting("tone_colors", bool, settingsChanged)
     cardSettings = _setting("card", "QVariantMap", settingsChanged)
     del _setting
 

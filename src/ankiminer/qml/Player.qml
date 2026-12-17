@@ -36,6 +36,11 @@ ApplicationWindow {
     }
 
     function subtitleHtml(tokens, selected) {
+        if (backend.toneColors)  // each character in its tone's colour; status and selection are drawn under the word
+            return tokens.map((t, i) => t.word
+                ? '<a href="' + i + '" style="text-decoration:none">' + Array.from(t.text).map((c, k) =>
+                    '<span style="color:' + Theme.toneColors[t.tones[k] || 0] + '">' + escapeHtml(c) + "</span>").join("") + "</a>"
+                : escapeHtml(t.text)).join("")
         return tokens.map((t, i) => t.word
             ? '<a href="' + i + '" style="color:' + Theme.videoStatus[t.status] + ';text-decoration:'
               + (i === selected ? "underline" : "none") + '">' + escapeHtml(t.text) + "</a>"
@@ -162,6 +167,7 @@ ApplicationWindow {
     Shortcut { sequence: "Q"; onActivated: moveSelection(-1) }
     Shortcut { sequence: "W"; onActivated: moveSelection(1) }
     Shortcut { sequence: "P"; onActivated: backend.setShowPinyin(!backend.showPinyin) }
+    Shortcut { sequence: "T"; onActivated: backend.setToneColors(!backend.toneColors) }
     Shortcut { sequence: "N"; onActivated: nextOneUnknown() }
     Shortcut { sequence: "Space"; onActivated: player.togglePause() }
     Shortcut { sequence: "Left"; onActivated: player.subSeekPrevious() }
@@ -293,6 +299,60 @@ ApplicationWindow {
                         styleColor: "black"
                         font.pixelSize: Math.max(24, videoArea.height * 0.06)
                         font.family: Theme.hanFont(backend.subtitleScript)
+
+                        // Tone mode: a bar under each learning / unknown word, and a soft box behind the selected one.
+                        // Text can't tell where a character is, so an invisible TextEdit with the same layout measures it.
+                        TextEdit {
+                            id: measure
+                            visible: false
+                            width: parent.width
+                            horizontalAlignment: parent.horizontalAlignment
+                            wrapMode: parent.wrapMode
+                            textFormat: TextEdit.RichText
+                            font: parent.font
+                            text: backend.toneColors ? parent.text : ""
+                        }
+                        property var marks: {
+                            measure.contentWidth; measure.contentHeight  // measure again after each layout
+                            if (!backend.toneColors || measure.length < parsed.sentence.length) return []  // not laid out yet
+                            const out = []
+                            parsed.tokens.forEach((t, i) => {
+                                const bar = t.status === "unknown" || t.status === "learning"
+                                if (!t.word || (!bar && i !== playerWindow.selectedToken)) return
+                                // one piece per line: a word can wrap in the middle
+                                let piece = null
+                                for (let p = t.start; p < t.end; p++) {
+                                    const r = measure.positionToRectangle(p)
+                                    const next = measure.positionToRectangle(p + 1)
+                                    const right = next.y === r.y ? next.x : r.x + font.pixelSize
+                                    if (piece && piece.y === r.y) piece.right = right
+                                    else out.push(piece = { x: r.x, right: right, y: r.y, h: r.height, i: i, status: t.status, bar: bar })
+                                }
+                            })
+                            return out
+                        }
+                        Repeater {
+                            model: subtitleText.marks
+                            Item {
+                                z: -1  // behind the characters
+                                x: modelData.x; y: modelData.y; width: modelData.right - modelData.x; height: modelData.h
+                                Rectangle {  // the selected word
+                                    visible: modelData.i === playerWindow.selectedToken
+                                    anchors { fill: parent; margins: -4 }
+                                    radius: 6
+                                    color: "#38ffffff"
+                                }
+                                Rectangle {  // learning / unknown
+                                    visible: modelData.bar
+                                    width: parent.width - 4; x: 2
+                                    height: Math.max(3, subtitleText.font.pixelSize * 0.09)
+                                    y: parent.height - height / 2
+                                    radius: height / 2
+                                    color: Theme.videoStatus[modelData.status]
+                                    border { width: 1; color: "#80000000" }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -412,6 +472,9 @@ ApplicationWindow {
                     }
                     AppButton { kind: backend.showPinyin ? "primary" : "secondary"; text: "Pinyin"; shortcutHint: "P"
                                 onClicked: backend.setShowPinyin(!backend.showPinyin) }
+                    AppButton { kind: backend.toneColors ? "primary" : "secondary"; text: "Tons"; shortcutHint: "T"
+                                ToolTip.visible: hovered; ToolTip.text: "Cores dos tons: 1 vermelho, 2 amarelo, 3 verde, 4 azul, neutro cinza"
+                                onClicked: backend.setToneColors(!backend.toneColors) }
                     AppButton { kind: sidePanel.shown ? "secondary" : "ghost"; iconName: "panel"; Accessible.name: "Painel lateral"
                                 ToolTip.visible: hovered; ToolTip.text: "Legendas e estatísticas (G)"; onClicked: sidePanel.shown = !sidePanel.shown }
                     AppButton { kind: "ghost"; iconName: "fullscreen"; Accessible.name: "Tela cheia"

@@ -1,6 +1,7 @@
 """Word segmentation for subtitle lines."""
 
 import re
+import unicodedata
 import warnings
 
 with warnings.catch_warnings():
@@ -39,15 +40,33 @@ def tokenize(display: str, to_simplified) -> tuple[str, list[dict]]:
 _PARTICLES = {"的": "de", "得": "de", "地": "de"}
 
 
-def pinyin(word: str, reading_of) -> str:
+def _syllables(word: str, reading_of) -> list[str]:
     """reading_of(word) -> dictionary reading or None. Dictionaries know neutral tones (事情 shìqing) that
     pypinyin misses; single characters have many dictionary readings (说 shuì/shuō), so pypinyin picks those."""
     if len(word) > 1 and (reading := reading_of(word)):
-        return reading.replace(" ", "")
+        return reading.split()
     syllables = lazy_pinyin(word, style=Style.TONE)
     if len(syllables) != len(word):
-        return "".join(syllables)
-    return "".join(_PARTICLES.get(ch, py) if len(word) == 1 or ch == "得" else py for ch, py in zip(word, syllables))
+        return syllables
+    return [_PARTICLES.get(ch, py) if len(word) == 1 or ch == "得" else py for ch, py in zip(word, syllables)]
+
+
+def pinyin(word: str, reading_of) -> str:
+    return "".join(_syllables(word, reading_of))
+
+
+_TONE_MARKS = {"\u0304": 1, "\u0301": 2, "\u030c": 3, "\u0300": 4}  # combining macron, acute, caron, grave
+
+
+def tones(word: str, reading_of) -> list[int]:
+    """Tone of each character (1-4, 5 = neutral), from the same reading as pinyin(); [] when no reading
+    lines up one syllable per character."""
+    syllables = _syllables(word, reading_of)
+    if len(syllables) != len(word):  # a dictionary reading without spaces (juéde): ask pypinyin instead
+        syllables = _syllables(word, lambda _: None)
+    if len(syllables) != len(word):
+        return []
+    return [next((_TONE_MARKS[c] for c in unicodedata.normalize("NFD", s) if c in _TONE_MARKS), 5) for s in syllables]
 
 
 def sentence_pinyin(tokens: list[dict], reading_of) -> str:

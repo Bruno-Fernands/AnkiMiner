@@ -30,6 +30,8 @@ QtObject {
     // over video: always bright, whatever the theme (a light theme's darker reds vanish on a dark frame)
     readonly property var videoStatus: ({ unknown: dark ? unknown : "#ff6b6b", learning: dark ? learning : "#f4c74e",
                                           known: "white", ignored: "white", none: "white" })
+    // tone colours over video (index = tone; 5 = neutral, 0 = unknown reading)
+    readonly property var toneColors: ["white", "#ff5f5f", "#f6c945", "#4fd68a", "#56a8ff", "#a3a7b0"]
     readonly property var statusNames: ({ known: "Conhecida", learning: "Aprendendo", unknown: "Desconhecida", ignored: "Ignorada" })
 
     function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }

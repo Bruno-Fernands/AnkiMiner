@@ -16,7 +16,7 @@ import keyring
 from keyring.errors import KeyringError, PasswordDeleteError
 
 # settings that follow the account; the AnkiConnect address and the account itself stay per computer
-SYNCED_SETTINGS = ("theme", "show_pinyin", "subtitle_script", "known_interval_days", "anki_note_fields", "card")
+SYNCED_SETTINGS = ("theme", "show_pinyin", "tone_colors", "subtitle_script", "known_interval_days", "anki_note_fields", "card")
 KEYRING_SERVICE = "ankiminer"
 EPOCH = "1970-01-01T00:00:00+00:00"  # edit time of items queued by a first sync: a copy on the server wins
 BATCH = 1000  # the server's limit per push and pull
