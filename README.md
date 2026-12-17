@@ -26,6 +26,7 @@ AnkiMiner is a desktop app for learning Chinese by watching videos. It shows sub
 | Q / W | select the previous and next word |
 | 1, 2, 3, 4 | mark as known, learning, unknown and ignored |
 | E | create a card |
+| X | explain the word with AI |
 | N | jump to the next sentence with a single unknown word |
 | P | show or hide pinyin |
 | G | show or hide the side panel |

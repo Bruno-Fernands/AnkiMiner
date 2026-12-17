@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import QtQuick.Templates as T
 
 // Settings as a page with tabs. Anki and card choices are saved with the button; dictionaries and the theme
 // apply at once.
@@ -531,6 +532,54 @@ Item {
                         onEditingFinished: if (text.trim() !== backend.aiLanguage) backend.setAiLanguage(text)
                     }
                     Hint { text: "Any language name the model understands, e.g. English, Português, Español." }
+
+                    Heading { text: "Prompt" }
+                    Hint { text: "This is exactly what is sent to the AI. {word}, {sentence} and {language} are replaced by the word, its sentence and the language above. Words already explained keep their explanation." }
+                    T.TextArea {  // unstyled: the Material one shifts the text with its own insets
+                        id: promptArea
+                        hoverEnabled: true
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.max(150, contentHeight + topPadding + bottomPadding)
+                        text: backend.aiPrompt
+                        wrapMode: TextEdit.Wrap
+                        color: Theme.ink
+                        selectionColor: Theme.alpha(Theme.accent, 0.35)
+                        selectedTextColor: Theme.ink
+                        font.family: Theme.fontUi
+                        font.pixelSize: 13
+                        padding: 12
+                        background: Rectangle {
+                            radius: Math.max(4, Theme.radius - 2)
+                            color: Theme.surface
+                            border.color: promptArea.activeFocus ? Theme.accent : promptArea.hovered ? Theme.faint : Theme.line
+                        }
+                        Connections {  // a synced or reset prompt replaces the text, unless it is being edited
+                            target: backend
+                            function onSettingsChanged() { if (!promptArea.activeFocus) promptArea.text = backend.aiPrompt }
+                        }
+                    }
+                    RowLayout {
+                        AppButton {
+                            kind: "primary"
+                            text: "Save prompt"
+                            enabled: promptArea.text !== backend.aiPrompt
+                            onClicked: { backend.setAiPrompt(promptArea.text); promptArea.text = backend.aiPrompt }
+                        }
+                        AppButton {
+                            kind: "ghost"
+                            text: "Restore default"
+                            enabled: promptArea.text !== backend.aiDefaultPrompt
+                            onClicked: { backend.setAiPrompt(""); promptArea.text = backend.aiPrompt }
+                        }
+                        Text {
+                            visible: !["{word}", "{sentence}"].every(p => promptArea.text.includes(p))
+                            text: "Without {word} and {sentence} the AI won't know what to explain."
+                            color: Theme.learning
+                            font.pixelSize: 13
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
                     Item { Layout.preferredHeight: 24 }
                 }
             }

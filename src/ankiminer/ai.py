@@ -21,6 +21,13 @@ MODELS = (
     ("groq", "qwen/qwen3.8-27b", {"reasoning_effort": "none"}),
     ("zai", "glm-4.5-flash", {"thinking": {"type": "disabled"}}),  # free but slow: the last resort
 )
+# what the model is asked; the user can change it in Settings > AI (config "ai_prompt", empty = this one)
+DEFAULT_PROMPT = """You help a learner of Mandarin Chinese understand words in subtitles.
+
+Sentence: {sentence}
+Word: {word}
+
+Briefly explain what the word means in this sentence and how it is used here. Answer in {language}, in plain text without markdown, in at most 3 short sentences."""
 TIMEOUTS = {"groq": 20, "zai": 60}  # seconds; Z.ai's free model sometimes takes 40
 _THINK = re.compile(r"<think>.*?</think>", re.S)
 
@@ -46,13 +53,10 @@ def set_key(provider: str, key: str) -> None:
         raise AIError(f"Couldn't use the system keyring (gnome-keyring or KWallet): {e}") from e
 
 
-def messages(word: str, sentence: str, language: str) -> list[dict]:
-    return [
-        {"role": "system", "content": f"You help a learner of Mandarin Chinese understand words in subtitles. "
-                                      f"Answer in {language}, in plain text without markdown, in at most 3 short sentences."},
-        {"role": "user", "content": f"Sentence: {sentence}\nWord: {word}\n"
-                                    "Briefly explain what the word means in this sentence and how it is used here."},
-    ]
+def messages(word: str, sentence: str, language: str, prompt: str = DEFAULT_PROMPT) -> list[dict]:
+    """The prompt with its {word}, {sentence} and {language} filled in (replace, not format: a stray brace is fine)."""
+    text = (prompt or DEFAULT_PROMPT).replace("{word}", word).replace("{sentence}", sentence).replace("{language}", language)
+    return [{"role": "user", "content": text}]
 
 
 def _post(url: str, key: str, body: dict, timeout: float) -> dict:
@@ -70,14 +74,15 @@ def _post(url: str, key: str, body: dict, timeout: float) -> dict:
         raise AIError("took too long" if isinstance(e.reason, TimeoutError) else "no connection") from e
 
 
-def explain(word: str, sentence: str, language: str = "English", key_of=get_key, post=_post) -> tuple[str, str]:
+def explain(word: str, sentence: str, language: str = "English", prompt: str = DEFAULT_PROMPT,
+            key_of=get_key, post=_post) -> tuple[str, str]:
     """(explanation, model that answered). Raises AIError when no model could answer."""
     failures = []
     for provider, model, extra in MODELS:
         key = key_of(provider)
         if not key:
             continue
-        body = {"model": model, "messages": messages(word, sentence, language), "max_tokens": 600, **extra}
+        body = {"model": model, "messages": messages(word, sentence, language, prompt), "max_tokens": 600, **extra}
         try:
             reply = post(PROVIDERS[provider][1] + "/chat/completions", key, body, TIMEOUTS[provider])
             text = _THINK.sub("", reply["choices"][0]["message"].get("content") or "").replace("**", "").strip()

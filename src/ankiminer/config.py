@@ -11,6 +11,7 @@ DEFAULTS = {
     "show_pinyin": False,  # pinyin line above the subtitle
     "tone_colors": False,  # subtitle characters coloured by tone; word status moves to a bar under the word
     "ai_language": "English",  # language of the AI explanations (ai.py); the API keys live in the system keyring
+    "ai_prompt": "",  # what the AI is asked; empty = ai.DEFAULT_PROMPT
     "theme": "grafite",  # a file name from themes/ or the user's theme folder
     # field_items: {Anki field: cards.ITEMS item}; voice: edge-tts voice of the word audio
     "card": {"note_type": "", "deck": "", "field_items": {}, "voice": "zh-CN-XiaoxiaoNeural"},

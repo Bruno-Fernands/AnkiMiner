@@ -85,6 +85,17 @@ ApplicationWindow {
         if (w) backend.exportCard(w.word, w.sentence, w.start, w.end, player.clipInfo())
     }
 
+    // X: AI explanation of the selected word, shown in its popup (opened for it when closed)
+    function explainWord() {
+        if (!backend.aiReady) return
+        if (!wordPopup.opened) {
+            if (!selectedWord()) return
+            openWord(selectedToken, subtitleBox.width / 2)
+            if (!wordPopup.visible) return  // openWord left it closed
+        }
+        if (!wordPopup.aiText && !wordPopup.aiBusy) wordPopup.explain()
+    }
+
     // analyse the whole subtitle whenever another track gets selected
     property var selectedTrack: player.subtitleTracks.find(t => t.selected) || null
     property string analyzedTrackKey: "-"
@@ -161,6 +172,7 @@ ApplicationWindow {
     Shortcut { sequence: "3"; onActivated: setStatusByKey("unknown") }
     Shortcut { sequence: "4"; onActivated: setStatusByKey("ignored") }
     Shortcut { sequence: "E"; onActivated: exportCard() }
+    Shortcut { sequence: "X"; onActivated: explainWord() }
     Shortcut { sequence: "S"; onActivated: toggleStats() }
     Shortcut { sequence: "G"; onActivated: sidePanel.shown = !sidePanel.shown }
     Shortcut { sequence: "Q"; onActivated: moveSelection(-1) }
@@ -203,16 +215,16 @@ ApplicationWindow {
             RowLayout {
                 anchors { fill: parent; leftMargin: 8; rightMargin: 12 }
                 spacing: 8
-                AppButton { kind: "ghost"; iconName: "back"; text: "Início"; implicitHeight: 32; onClicked: playerWindow.close() }
+                AppButton { kind: "ghost"; iconName: "back"; text: "Home"; implicitHeight: 32; onClicked: playerWindow.close() }
                 Text { text: playerWindow.mediaTitle; color: Theme.ink; font.pixelSize: 14; font.weight: Font.DemiBold
                        elide: Text.ElideRight; Layout.fillWidth: true }
                 Chip {
                     visible: backend.videoStats.hasChinese === true
-                    text: "<b><font color='" + Theme.ink + "'>" + Math.round(100 * (backend.videoStats.coverage || 0)) + "%</font></b> conhecido"
+                    text: "<b><font color='" + Theme.ink + "'>" + Math.round(100 * (backend.videoStats.coverage || 0)) + "%</font></b> known"
                 }
                 Chip {
                     visible: backend.videoStats.hasChinese === true
-                    text: "<b><font color='" + Theme.ink + "'>" + (backend.videoStats.oneUnknownLines || []).length + "</font></b> frases i+1"
+                    text: "<b><font color='" + Theme.ink + "'>" + (backend.videoStats.oneUnknownLines || []).length + "</font></b> i+1 sentences"
                 }
                 Chip {
                     visible: backend.videoStats.hasChinese !== true && backend.videoStatsMessage !== ""
@@ -220,7 +232,7 @@ ApplicationWindow {
                 }
                 Chip {
                     visible: !playerWindow.narrow
-                    text: "<b><font color='" + Theme.ink + "'>" + (backend.cardsMade - playerWindow.sessionStartCards) + "</font></b> cartas nesta sessão"
+                    text: "<b><font color='" + Theme.ink + "'>" + (backend.cardsMade - playerWindow.sessionStartCards) + "</font></b> cards this session"
                 }
             }
         }
@@ -430,12 +442,12 @@ ApplicationWindow {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 6
-                    AppButton { kind: "ghost"; iconName: "prev"; Accessible.name: "Legenda anterior"
-                                ToolTip.visible: hovered; ToolTip.text: "Legenda anterior (←)"; onClicked: player.subSeekPrevious() }
-                    AppButton { kind: "secondary"; iconName: player.paused ? "play" : "pause"; Accessible.name: player.paused ? "Tocar" : "Pausar"
+                    AppButton { kind: "ghost"; iconName: "prev"; Accessible.name: "Previous subtitle"
+                                ToolTip.visible: hovered; ToolTip.text: "Previous subtitle (←)"; onClicked: player.subSeekPrevious() }
+                    AppButton { kind: "secondary"; iconName: player.paused ? "play" : "pause"; Accessible.name: player.paused ? "Play" : "Pause"
                                 onClicked: player.togglePause() }
-                    AppButton { kind: "ghost"; iconName: "next"; Accessible.name: "Próxima legenda"
-                                ToolTip.visible: hovered; ToolTip.text: "Próxima legenda (→)"; onClicked: player.subSeekNext() }
+                    AppButton { kind: "ghost"; iconName: "next"; Accessible.name: "Next subtitle"
+                                ToolTip.visible: hovered; ToolTip.text: "Next subtitle (→)"; onClicked: player.subSeekNext() }
                     Text {
                         Layout.leftMargin: 6
                         visible: playerWindow.width > 560
@@ -454,39 +466,39 @@ ApplicationWindow {
                         model: player.subtitleTracks
                         textRole: "label"
                         valueRole: "id"
-                        displayText: count ? currentText : "Sem legenda"
+                        displayText: count ? currentText : "No subtitles"
                         currentIndex: player.subtitleTracks.findIndex(t => t.selected)
                         onActivated: player.selectSubtitle(currentValue)
                         ToolTip.visible: hovered
-                        ToolTip.text: "Faixa de legenda"
+                        ToolTip.text: "Subtitle track"
                     }
-                    AppButton { kind: "ghost"; iconName: "subtitles"; Accessible.name: "Abrir arquivo de legenda"
-                                ToolTip.visible: hovered; ToolTip.text: "Abrir arquivo de legenda"; onClicked: subtitleDialog.open() }
+                    AppButton { kind: "ghost"; iconName: "subtitles"; Accessible.name: "Open subtitle file"
+                                ToolTip.visible: hovered; ToolTip.text: "Open subtitle file"; onClicked: subtitleDialog.open() }
                     ComboBox {
                         visible: !playerWindow.narrow
                         Layout.preferredWidth: 196
                         Layout.preferredHeight: 40
                         model: [
                             { value: "original", text: "Original" },
-                            { value: "simplified", text: "简体 Simplificado" },
-                            { value: "traditional", text: "繁體 Tradicional" }
+                            { value: "simplified", text: "简体 Simplified" },
+                            { value: "traditional", text: "繁體 Traditional" }
                         ]
                         textRole: "text"
                         valueRole: "value"
                         currentIndex: ["original", "simplified", "traditional"].indexOf(backend.subtitleScript)
                         onActivated: backend.setSubtitleScript(currentValue)
                         ToolTip.visible: hovered
-                        ToolTip.text: "Escrita da legenda"
+                        ToolTip.text: "Subtitle script"
                     }
                     AppButton { kind: backend.showPinyin ? "primary" : "secondary"; text: "Pinyin"; shortcutHint: "P"
                                 onClicked: backend.setShowPinyin(!backend.showPinyin) }
-                    AppButton { kind: backend.toneColors ? "primary" : "secondary"; text: "Tons"; shortcutHint: "T"
-                                ToolTip.visible: hovered; ToolTip.text: "Cores dos tons: 1 vermelho, 2 amarelo, 3 verde, 4 azul, neutro cinza"
+                    AppButton { kind: backend.toneColors ? "primary" : "secondary"; text: "Tones"; shortcutHint: "T"
+                                ToolTip.visible: hovered; ToolTip.text: "Tone colors: 1 red, 2 yellow, 3 green, 4 blue, neutral gray"
                                 onClicked: backend.setToneColors(!backend.toneColors) }
-                    AppButton { kind: sidePanel.shown ? "secondary" : "ghost"; iconName: "panel"; Accessible.name: "Painel lateral"
-                                ToolTip.visible: hovered; ToolTip.text: "Legendas e estatísticas (G)"; onClicked: sidePanel.shown = !sidePanel.shown }
-                    AppButton { kind: "ghost"; iconName: "fullscreen"; Accessible.name: "Tela cheia"
-                                ToolTip.visible: hovered; ToolTip.text: "Tela cheia (F)"; onClicked: playerWindow.toggleFullscreen() }
+                    AppButton { kind: sidePanel.shown ? "secondary" : "ghost"; iconName: "panel"; Accessible.name: "Side panel"
+                                ToolTip.visible: hovered; ToolTip.text: "Subtitles and statistics (G)"; onClicked: sidePanel.shown = !sidePanel.shown }
+                    AppButton { kind: "ghost"; iconName: "fullscreen"; Accessible.name: "Fullscreen"
+                                ToolTip.visible: hovered; ToolTip.text: "Fullscreen (F)"; onClicked: playerWindow.toggleFullscreen() }
                 }
             }
         }
@@ -501,8 +513,8 @@ ApplicationWindow {
 
     FileDialog {
         id: subtitleDialog
-        title: "Escolha a legenda"
-        nameFilters: ["Legendas (*.srt *.ass *.ssa *.vtt)", "Todos os arquivos (*)"]
+        title: "Choose a subtitle file"
+        nameFilters: ["Subtitles (*.srt *.ass *.ssa *.vtt)", "All files (*)"]
         onAccepted: player.addSubtitle(selectedFile)
     }
 }

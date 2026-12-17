@@ -443,7 +443,10 @@ def fake_post(url, key, body, timeout):
 text, model = ai.explain("拖", "这件事不能再拖了。", "English", key_of={"groq": "g", "zai": ""}.get, post=fake_post)
 assert (text, model) == ("拖 here means to delay.\nSecond line.", "qwen/qwen3.8-27b"), (text, model)
 assert asked == [("api.groq.com", "openai/gpt-oss-120b", "g"), ("api.groq.com", "qwen/qwen3.8-27b", "g")]
-assert "Português" in ai.messages("拖", "x", "Português")[0]["content"]
+prompt = ai.messages("拖", "这件事不能再拖了。", "Português")[0]["content"]
+assert "Word: 拖" in prompt and "Sentence: 这件事不能再拖了。" in prompt and "Answer in Português" in prompt
+assert ai.messages("拖", "s", "English", "Explain {word} {x} in {language}")[0]["content"] == "Explain 拖 {x} in English"
+assert ai.messages("拖", "s", "English", "")[0]["content"] == ai.messages("拖", "s", "English")[0]["content"]
 for keys, message in (({}, "Add an API key"), ({"zai": "z"}, "glm-4.5-flash: limit")):
     def always_busy(url, key, body, timeout):
         raise ai.AIError("limit reached or busy")
@@ -458,6 +461,6 @@ assert db.ai_explanation(mem, "拖", "s") == ""
 db.save_ai_explanation(mem, "拖", "s", "delay", "m")
 db.save_ai_explanation(mem, "拖", "s", "to delay", "m")  # asked again: replaced
 assert db.ai_explanation(mem, "拖", "s") == "to delay"
-assert config.DEFAULTS["ai_language"] in ai.messages("a", "b", config.DEFAULTS["ai_language"])[0]["content"]
+assert config.DEFAULTS["ai_prompt"] == ""  # empty: ai.DEFAULT_PROMPT, so a better default reaches everyone
 
 print("ok")

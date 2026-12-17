@@ -197,6 +197,7 @@ Popup {
                         AppButton {
                             kind: "secondary"
                             text: popup.aiError ? "Try again" : "Explain with AI"
+                            shortcutHint: "X"
                             implicitHeight: 32
                             enabled: !popup.aiBusy
                             onClicked: popup.explain()

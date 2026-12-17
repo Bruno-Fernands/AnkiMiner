@@ -420,14 +420,14 @@ class Backend(QObject):
         }
         url, wanted = self._cfg["anki_url"], set(settings["field_items"].values())
         explain = "ai_explanation" in wanted and not explanation and self.aiReady
-        language = self._cfg["ai_language"]
+        language, prompt = self._cfg["ai_language"], self._cfg["ai_prompt"]
         video, sub_start, sub_end = clip.get("path", ""), clip.get("subStart"), clip.get("subEnd")
 
         def work():
             media, warning, asked = {}, "", None
             if explain:
                 try:  # online too: the card is still worth making without it
-                    asked = ai.explain(displayed, display_sentence, language)
+                    asked = ai.explain(displayed, display_sentence, language, prompt)
                     values["ai_explanation"] = cards.text_html(asked[0])
                 except ai.AIError as e:
                     warning = f" (no AI explanation: {e})"
@@ -476,6 +476,8 @@ class Backend(QObject):
     aiProviders = Property(list, lambda self: [{"id": p, "name": name, "keyUrl": url, "hasKey": self._ai_keys()[p]}
                                                for p, (name, _, url) in ai.PROVIDERS.items()], notify=aiChanged)
     aiLanguage = Property(str, lambda self: self._cfg["ai_language"], notify=settingsChanged)
+    aiPrompt = Property(str, lambda self: self._cfg["ai_prompt"] or ai.DEFAULT_PROMPT, notify=settingsChanged)
+    aiDefaultPrompt = Property(str, lambda self: ai.DEFAULT_PROMPT, constant=True)
 
     @Slot(str, str, result=str)
     def setAiKey(self, provider: str, key: str) -> str:
@@ -494,6 +496,13 @@ class Backend(QObject):
         self._save_config()
         self.settingsChanged.emit()
 
+    @Slot(str)
+    def setAiPrompt(self, prompt: str):
+        """Blank or the default prompt is stored as "": that user then follows the app's default when it changes."""
+        self._cfg["ai_prompt"] = "" if prompt.strip() in ("", ai.DEFAULT_PROMPT) else prompt
+        self._save_config()
+        self.settingsChanged.emit()
+
     @Slot(str, str, result=str)
     def cachedExplanation(self, word: str, sentence: str) -> str:
         return db.ai_explanation(self._db, word, sentence)
@@ -504,7 +513,7 @@ class Backend(QObject):
         if (word, sentence) in self._explaining:
             return
         self._explaining.add((word, sentence))
-        language = self._cfg["ai_language"]
+        language, prompt = self._cfg["ai_language"], self._cfg["ai_prompt"]
 
         def done(result):
             self._explaining.discard((word, sentence))
@@ -514,7 +523,7 @@ class Backend(QObject):
             else:
                 self._explained(word, sentence, result)
 
-        self._in_background(lambda: ai.explain(word, sentence, language), done)
+        self._in_background(lambda: ai.explain(word, sentence, language, prompt), done)
 
     def _explained(self, word: str, sentence: str, answer: tuple[str, str]):
         db.save_ai_explanation(self._db, word, sentence, *answer)
