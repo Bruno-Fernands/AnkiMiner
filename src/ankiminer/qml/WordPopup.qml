@@ -56,6 +56,17 @@ Popup {
         word = w.word
         start = w.start
         end = w.end
+        ankiNotes = []
+        backend.findAnkiNotes(word)
+    }
+
+    property var ankiNotes: []  // Anki notes that already hold the word
+    Connections {
+        target: backend
+        function onAnkiNotesFound(found, ids) { if (found === popup.word) popup.ankiNotes = ids }
+        function onCardExportChanged() {  // a card just made for this word: look again
+            if (popup.opened && !backend.exportingCard) backend.findAnkiNotes(popup.word)
+        }
     }
 
     width: Math.min(460, parent.width - 16)
@@ -114,6 +125,33 @@ Popup {
                     shortcutHint: "E"
                     enabled: !backend.exportingCard
                     onClicked: popup.exportRequested()
+                }
+            }
+
+            Rectangle {  // already in Anki
+                Layout.fillWidth: true
+                visible: popup.ankiNotes.length > 0
+                implicitHeight: 40
+                radius: Math.max(4, Theme.radius - 2)
+                color: Theme.alpha(Theme.accent, 0.1)
+                border.color: Theme.alpha(Theme.accent, 0.35)
+                RowLayout {
+                    anchors { fill: parent; leftMargin: 12; rightMargin: 4 }
+                    spacing: 8
+                    Icon { glyph: "cards"; color: Theme.accent; sourceSize: Qt.size(16, 16) }
+                    Text {
+                        Layout.fillWidth: true
+                        text: popup.ankiNotes.length === 1 ? "Já está no Anki" : "Já está no Anki em " + popup.ankiNotes.length + " notas"
+                        color: Theme.ink
+                        font.pixelSize: 13
+                        elide: Text.ElideRight
+                    }
+                    AppButton {
+                        kind: "ghost"
+                        text: "Abrir no Anki"
+                        implicitHeight: 32
+                        onClicked: backend.openAnkiNotes(popup.ankiNotes)
+                    }
                 }
             }
 

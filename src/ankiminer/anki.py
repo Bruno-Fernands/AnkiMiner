@@ -46,10 +46,14 @@ def fetch_cards(url: str, query: str, batch: int = 500) -> list[dict]:
     return cards
 
 
+def _escape(name: str) -> str:
+    """* and _ are wildcards in Anki search, and \\ and " would end the quoted term: escape them."""
+    return re.sub(r'([\\"*_])', r"\\\1", name)
+
+
 def _search_term(key: str, name: str) -> str:
-    """Exact-name search term; * and _ are wildcards in Anki search, so escape them."""
-    escaped = re.sub(r'([\\"*_])', r"\\\1", name)
-    return f'{key}:"{escaped}"'
+    """Exact-name search term."""
+    return f'{key}:"{_escape(name)}"'
 
 
 def note_type_query(note_type: str) -> str:
@@ -85,3 +89,25 @@ def classify(cards: list[tuple[dict, str]], known_days: int) -> tuple[dict[str, 
 
     words = {w: ("known" if ivl >= known_days else "learning", ivl) for w, ivl in best.items()}
     return words, skipped
+
+
+def find_notes(url: str, word: str, sources: list[dict], own_ids: list[int], call=None) -> list[int]:
+    """Notes that hold this word: those whose configured field reads as exactly the word (the same reading
+    the status sync uses), plus own_ids (cards AnkiMiner made) that still exist."""
+    call = call or (lambda action, **params: invoke(url, action, **params))
+    fields_by_type: dict[str, list[str]] = {}
+    for src in sources:
+        fields_by_type.setdefault(src["note_type"], []).append(src["field"])
+    # the field search is a substring match (觉 finds 觉得 too), so every hit is checked below
+    terms = [f'({note_type_query(src["note_type"])} "{_escape(src["field"])}:*{word}*")' for src in sources]
+    if own_ids:
+        terms.append("nid:" + ",".join(map(str, own_ids)))
+    if not terms:
+        return []
+    ids = call("findNotes", query=" or ".join(terms))
+    if not ids:
+        return []
+    return [n["noteId"] for n in call("notesInfo", notes=ids)
+            if n and (n["noteId"] in own_ids or any(
+                f in n["fields"] and extract_word(n["fields"][f]["value"]) == word
+                for f in fields_by_type.get(n["modelName"], [])))]

@@ -169,6 +169,11 @@ def add_card(con: sqlite3.Connection, created_at: str, word: str, note_id: int) 
         _mark(con, "card", uid)
 
 
+def card_note_ids(con: sqlite3.Connection, word: str) -> list[int]:
+    """Anki notes of the cards AnkiMiner made for this word."""
+    return [r[0] for r in con.execute("SELECT DISTINCT anki_note_id FROM cards WHERE word = ? AND anki_note_id IS NOT NULL", (word,))]
+
+
 def add_watch_session(con: sqlite3.Connection, started_at: str, seconds: float) -> None:
     with con:
         uid = uuid.uuid4().hex

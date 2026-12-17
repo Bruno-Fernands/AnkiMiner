@@ -37,6 +37,7 @@ class Backend(QObject):
     accountChanged = Signal()  # login state, sync running, last sync, message
     youtubeReady = Signal("QVariantMap")  # youtube.resolve() result: open a player with it
     fieldsReady = Signal(str, list)  # note type, its field names
+    ankiNotesFound = Signal(str, list)  # word, the Anki notes that hold it (empty when Anki can't be reached)
     _workerDone = Signal(object, object)  # (callback, result) from a worker thread, run on the UI thread
 
     def __init__(self):
@@ -448,6 +449,20 @@ class Backend(QObject):
 
         self._set_export(True, "Criando carta…")
         self._in_background(work, done)
+
+    @Slot(str)
+    def findAnkiNotes(self, word: str):
+        """Answers with ankiNotesFound: the popup shows "already in Anki" and a button to open the notes."""
+        url, sources, own = self._cfg["anki_url"], self._cfg["anki_note_fields"], db.card_note_ids(self._db, word)
+        self._in_background(lambda: anki.find_notes(url, word, sources, own),
+                            lambda ids: self.ankiNotesFound.emit(word, [] if isinstance(ids, Exception) else ids))
+
+    @Slot(list)
+    def openAnkiNotes(self, note_ids: list):
+        """Opens Anki's card browser on these notes."""
+        query = "nid:" + ",".join(str(int(i)) for i in note_ids)
+        self._in_background(lambda: anki.invoke(self._cfg["anki_url"], "guiBrowse", query=query),
+                            lambda r: isinstance(r, Exception) and self._set_export(False, f"Não abri o Anki: {r}"))
 
     def _set_export(self, exporting: bool, message: str):
         self._exporting, self._export_message = exporting, message

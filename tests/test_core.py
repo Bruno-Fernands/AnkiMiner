@@ -39,6 +39,18 @@ words, skipped = anki.classify(cards, 21)
 assert words == {"上当": ("known", 30), "恋爱": ("known", 40), "总分": ("learning", 0), "新词": ("learning", 0)}, words
 assert skipped == 1
 
+# notes that already hold a word: substring hits are re-read exactly, AnkiMiner's own cards count as they are
+asked = []
+def fake_anki(action, **params):
+    asked.append(params)
+    return [1, 2, 3] if action == "findNotes" else [
+        {"noteId": 1, "modelName": "HSK", "fields": {"Simple_field": {"value": "<b>觉得</b>"}}},
+        {"noteId": 2, "modelName": "HSK", "fields": {"Simple_field": {"value": "觉"}}},  # a substring hit, dropped on re-reading
+        {"noteId": 3, "modelName": "Mining", "fields": {"Word": {"value": "觉得"}}}]
+assert anki.find_notes("", "觉得", [{"note_type": "HSK", "field": "Simple_field"}], [3], call=fake_anki) == [1, 3]
+assert asked[0]["query"] == '(note:"HSK" "Simple\\_field:*觉得*") or nid:3', asked[0]["query"]
+assert anki.find_notes("", "觉得", [], [], call=fake_anki) == []  # nothing to search: Anki isn't asked
+
 # note type names are searched literally (Anki treats * and _ as wildcards)
 assert anki.note_type_query("Copy: Migaku Chinese Simplified") == 'note:"Copy: Migaku Chinese Simplified"'
 assert anki.note_type_query('a"b*c_d') == 'note:"a\\"b\\*c\\_d"'
