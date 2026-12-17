@@ -31,8 +31,8 @@ QtObject {
     readonly property var videoStatus: ({ unknown: dark ? unknown : "#ff6b6b", learning: dark ? learning : "#f4c74e",
                                           known: "white", ignored: "white", none: "white" })
     // tone colours over video (index = tone; 5 = neutral, 0 = unknown reading)
-    readonly property var toneColors: ["white", "#ff5f5f", "#f6c945", "#4fd68a", "#56a8ff", "#a3a7b0"]
-    readonly property var statusNames: ({ known: "Conhecida", learning: "Aprendendo", unknown: "Desconhecida", ignored: "Ignorada" })
+    readonly property var toneColors: ["white", "#fe4770", "#fba335", "#38b8a1", "#2680ff", "#66669c"]
+    readonly property var statusNames: ({ known: "Known", learning: "Learning", unknown: "Unknown", ignored: "Ignored" })
 
     function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
     function hanFont(script) { return script === "traditional" ? fontHan.replace(" SC", " TC") : fontHan }
