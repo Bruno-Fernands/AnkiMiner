@@ -321,7 +321,7 @@ ApplicationWindow {
                             text: backend.toneColors ? parent.text : ""
                         }
                         property var marks: {
-                            measure.contentWidth; measure.contentHeight  // measure again after each layout
+                            measure.width; measure.contentWidth; measure.contentHeight  // measure again after each layout: a wider box moves centred text without changing its size
                             if (!backend.toneColors || measure.length < parsed.sentence.length) return []  // not laid out yet
                             const out = []
                             parsed.tokens.forEach((t, i) => {
