@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Dialogs
+import QtQuick.Effects
 import QtQuick.Layouts
 import AnkiMiner
 
@@ -256,6 +257,11 @@ ApplicationWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: parent.width * 0.9
                     spacing: 2
+                    // dark halo around the 1 px outline, so the subtitle reads on bright frames too: a wide one here,
+                    // stacked on a tight one on each line (a layer takes a single effect)
+                    layer.enabled: true
+                    layer.effect: MultiEffect { shadowEnabled: true; shadowColor: "black"; shadowBlur: 0.6; blurMax: 16; shadowVerticalOffset: 1 }
+                    component TightHalo: MultiEffect { shadowEnabled: true; shadowColor: "black"; shadowBlur: 0.25; blurMax: 6 }
 
                     Text {  // pinyin line (P)
                         visible: backend.showPinyin && text !== ""
@@ -266,6 +272,8 @@ ApplicationWindow {
                         color: "#e6ffffff"
                         style: Text.Outline
                         styleColor: "black"
+                        layer.enabled: true
+                        layer.effect: TightHalo {}
                         font.pixelSize: Math.max(15, subtitleText.font.pixelSize * 0.42)
                         font.weight: Font.Medium
                     }
@@ -297,6 +305,8 @@ ApplicationWindow {
                         color: "white"
                         style: Text.Outline
                         styleColor: "black"
+                        layer.enabled: true
+                        layer.effect: TightHalo {}
                         font.pixelSize: Math.max(24, videoArea.height * 0.06)
                         font.family: Theme.hanFont(backend.subtitleScript)
 
