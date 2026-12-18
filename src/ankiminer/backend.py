@@ -11,7 +11,7 @@ import opencc
 from PySide6.QtCore import Property, QByteArray, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
-from . import ai, anki, cards, chinese, cloud, config, db, dictionary, themes, video_stats, youtube
+from . import ai, anki, cards, chinese, cloud, config, db, dictionary, stats, themes, video_stats, youtube
 
 # s2t only swaps characters; the regional variants (s2twp...) would also swap vocabulary
 _SCRIPT_CONVERTERS = {"simplified": opencc.OpenCC("t2s"), "traditional": opencc.OpenCC("s2t")}
@@ -168,6 +168,8 @@ class Backend(QObject):
             return
         self._set_sync(True, "Reading cards from Anki…")
         url, known_days = self._cfg["anki_url"], self._cfg["known_interval_days"]
+        stamp = f"{date.today().isoformat()}|{known_days}"
+        need_history = db.vocab_history_stamp(self._db) != stamp  # the review log is big: once a day is enough
 
         def work():
             fields_by_type: dict[str, list[str]] = {}
@@ -179,7 +181,14 @@ class Backend(QObject):
                 card_ids.update(c["cardId"] for c in type_cards)
                 cards += [(c, f) for c in type_cards for f in fields]
             words, skipped = anki.classify(cards, known_days)
-            return words, len(card_ids), skipped
+            history = None
+            if need_history:
+                try:  # statistics only: the word statuses are worth having without it
+                    reviews = anki.fetch_reviews(url, card_ids)
+                    history = anki.vocabulary_history(cards, reviews, known_days, date.today()), stamp
+                except Exception:
+                    pass
+            return words, len(card_ids), skipped, history
 
         self._in_background(work, self._on_sync_finished)
 
@@ -187,8 +196,10 @@ class Backend(QObject):
         if isinstance(result, Exception):  # the previous snapshot stays in the db
             self._set_sync(False, f"Couldn't read Anki: {result or type(result).__name__}")
             return
-        words, n_cards, skipped = result
+        words, n_cards, skipped, history = result
         db.replace_anki_words(self._db, words)
+        if history is not None:
+            db.replace_vocab_history(self._db, *history)
         self._refresh_stats()
         self._load_word_status()
         msg = f"{n_cards} cards read, {len(words)} words."
@@ -454,7 +465,7 @@ class Backend(QObject):
             note_id, warning, asked = result
             if asked:
                 self._explained(displayed, display_sentence, asked)
-            db.add_card(self._db, datetime.now().isoformat(timespec="seconds"), word, note_id)
+            db.add_card(self._db, datetime.now().isoformat(timespec="seconds"), word, note_id, clip.get("mediaKey", ""))
             if self._overrides.get(word) == "unknown":  # it's in Anki now: let the Anki status count
                 db.clear_override(self._db, word)
                 del self._overrides[word]
@@ -623,17 +634,18 @@ class Backend(QObject):
         """Coverage and i+1 of every video with today's word statuses, and its unknown words across all."""
         library, unknown = [], Counter()
         for m in db.list_media(self._db):
-            stats = video_stats.compute(m["segments"], self._status) if m["segments"] else {"hasChinese": False}
-            if stats["hasChinese"]:
-                unknown.update({w["word"]: w["count"] for w in stats["topUnknown"]})
+            info = video_stats.compute(m["segments"], self._status) if m["segments"] else {"hasChinese": False}
+            if info["hasChinese"]:
+                unknown.update({w["word"]: w["count"] for w in info["topUnknown"]})
             mtime = os.path.getmtime(m["thumbnail"]) if m["thumbnail"] and os.path.exists(m["thumbnail"]) else 0
             library.append({
                 **{k: v for k, v in m.items() if k != "segments"},
                 "thumbnail": QUrl.fromLocalFile(m["thumbnail"]).toString() + f"?v={mtime:.0f}" if mtime else "",
-                "hasChinese": stats["hasChinese"],
-                "coverage": stats.get("coverage", 0),
-                "learningShare": stats.get("uniqueLearning", 0) / max(1, stats.get("uniqueWords", 0)),
-                "oneUnknown": len(stats.get("oneUnknownLines", [])),
+                "hasChinese": info["hasChinese"],
+                "coverage": info.get("coverage", 0),
+                "learningShare": info.get("uniqueLearning", 0) / max(1, info.get("uniqueWords", 0)),
+                "oneUnknown": len(info.get("oneUnknownLines", [])),
+                "unknownWords": info.get("uniqueUnknown", 0),
             })
         self._library = library
         self._library_unknown = [{"word": w, "count": n, "pinyin": self.pinyin(w)} for w, n in unknown.most_common(8)]
@@ -656,6 +668,72 @@ class Backend(QObject):
         return {"days": days, "weekSeconds": sum(d["seconds"] for d in week), "weekCards": sum(d["cards"] for d in week),
                 "totalSeconds": sum(d["seconds"] for d in days), "totalCards": sum(d["cards"] for d in days),
                 "streak": streak}
+
+    # --- Statistics page ----------------------------------------------------
+    def _frequency_lists(self) -> tuple[list[dict], int]:
+        """Enabled frequency lists for the coverage picker, and the HSK one (0 when there is none)."""
+        lists = [d for d in self._dictionaries if d["enabled"] and d["frequencies"]]
+        hsk = next((d["id"] for d in lists if "hsk" in d["title"].lower()), 0)
+        return [{"id": d["id"], "title": d["title"]} for d in lists if d["id"] != hsk], hsk
+
+    @Slot(int, int, result="QVariantMap")
+    def statistics(self, days: int, frequency_id: int) -> dict:
+        """Everything the statistics page shows, for the last `days` days (<= 0: since the beginning)."""
+        today = date.today()
+        first = stats.first_day(self._db, today, days)
+        time, weekly = stats.time_series(self._db, first, today)
+        seconds, cards_made = sum(d["seconds"] for d in time), sum(d["cards"] for d in time)
+        vocab = stats.vocabulary(self._db, first)
+        zero = {"known": 0, "learning": 0}  # "All", or a period that starts before the history
+        start = vocab[0] if days > 0 and vocab and vocab[0]["date"] == first.isoformat() else zero
+        end = vocab[-1] if vocab else zero
+        longest, current = stats.streaks(self._db, today)
+        lists, hsk = self._frequency_lists()
+        if frequency_id not in [f["id"] for f in lists]:
+            frequency_id = lists[0]["id"] if lists else 0
+        intervals = {_to_simplified(w): i for w, i in db.anki_word_intervals(self._db).items()}
+        per_media = stats.cards_by_media(self._db)
+        library = sorted(({**m, "cards": per_media.get(m["key"], 0)} for m in self._library if m["hasChinese"]),
+                         key=lambda m: abs(m["coverage"] - 0.9))  # the best next watch first: ~90% understood
+        return {
+            "first": first.isoformat(),
+            "days": (today - first).days + 1,
+            "known": self._stats["known"],
+            "learning": self._stats["learning"],
+            "hasHistory": bool(vocab),
+            "knownGain": end["known"] - start["known"],
+            "newWords": end["known"] + end["learning"] - start["known"] - start["learning"],
+            "vocabulary": vocab,
+            "seconds": seconds,
+            "cards": cards_made,
+            "time": time,
+            "weekly": weekly,
+            "activeDays": stats.active_days(self._db, first),
+            "longestStreak": longest,
+            "currentStreak": current,
+            "activeHour": stats.active_hour(self._db, first) if seconds else -1,
+            "frequencyLists": lists,
+            "frequencyId": frequency_id,
+            "frequency": stats.frequency_coverage(self._db, frequency_id, self._status) if frequency_id else [],
+            "hskId": hsk,
+            "hsk": stats.hsk_levels(self._db, hsk, self._status) if hsk else [],
+            "library": library,
+            "mined": stats.mined(self._db, intervals.get, self._cfg["known_interval_days"]),
+        }
+
+    @Slot(str, int, int, result=list)
+    def missingWords(self, kind: str, dict_id: int, value: int) -> list:
+        """Unknown words of a frequency tier (value: top N) or an HSK level (value: the level), with a gloss."""
+        words = (stats.missing_frequent(self._db, dict_id, value, self._status) if kind == "frequency"
+                 else stats.missing_hsk(self._db, dict_id, value, self._status))
+        out = []
+        for word in words:
+            groups = self.lookup(word, word)["dictionaries"] if self._dictionary_ready else []
+            # the entry with the most senses is usually the main one (后: 後 "back", not 后 "empress")
+            main = max(groups[0]["entries"], key=lambda e: len(e["definitions"]), default=None) if groups else None
+            out.append({"word": word, "pinyin": self.pinyin(word),
+                        "gloss": main["definitions"][0] if main and main["definitions"] else ""})
+        return out
 
     # --- Themes -----------------------------------------------------------
     def _theme_get(self) -> dict:

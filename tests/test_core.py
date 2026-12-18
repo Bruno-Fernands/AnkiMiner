@@ -463,4 +463,64 @@ db.save_ai_explanation(mem, "拖", "s", "to delay", "m")  # asked again: replace
 assert db.ai_explanation(mem, "拖", "s") == "to delay"
 assert config.DEFAULTS["ai_prompt"] == ""  # empty: ai.DEFAULT_PROMPT, so a better default reaches everyone
 
+# vocabulary history from Anki's review log: learning from the card's creation, known while interval >= 21
+from datetime import datetime as _datetime
+
+from ankiminer import stats
+
+
+def _ms(day):
+    return int(_datetime(2026, 1, 1 + day, 12).timestamp() * 1000)
+
+
+def _hist_card(cid, word):
+    return {"cardId": cid, "fields": {"W": {"value": word}}}
+
+
+history = anki.vocabulary_history(
+    [(_hist_card(_ms(0), "觉得"), "W"), (_hist_card(_ms(3), "麻烦"), "W"), (_hist_card(_ms(3) + 1, "<b>麻烦</b>"), "Other")],
+    {_ms(0): [{"id": _ms(2), "ivl": 3}, {"id": _ms(5), "ivl": 25}, {"id": _ms(8), "ivl": -600}]}, 21, date(2026, 1, 10))
+assert [(k, l) for _, k, l in history] == [(0, 1)] + [(0, 2)] * 2 + [(1, 1)] * 3 + [(0, 2)] * 2, history
+assert history[0][0] == "2026-01-03" and history[-1][0] == "2026-01-10"  # from the first review
+assert anki.vocabulary_history([], {}, 21, date(2026, 1, 10)) == []
+old = anki.vocabulary_history([(_hist_card(5, "觉得"), "W"), (_hist_card(_ms(1), "麻烦"), "W")],  # imported: id from 1970
+                              {_ms(1): [{"id": _ms(2), "ivl": 30}]}, 21, date(2026, 1, 4))
+assert old == [("2026-01-03", 1, 1), ("2026-01-04", 1, 1)], old  # starts at the first review
+
+# statistics page
+st = db.connect(Path(":memory:"))
+for day, seconds, hour in (("2026-03-01", 600, 21), ("2026-03-02", 1200, 21), ("2026-03-04", 300, 9), ("2026-03-05", 60, 21)):
+    db.add_watch_session(st, f"{day}T{hour}:00:00", seconds)
+db.add_card(st, "2026-03-02T21:10:00", "觉得", 1, "/v/a.mkv")
+db.add_card(st, "2026-03-05T21:10:00", "麻烦", 2)
+today = date(2026, 3, 5)
+assert stats.first_day(st, today, 0) == date(2026, 3, 1) and stats.first_day(st, today, 30) == date(2026, 2, 4)
+assert stats.streaks(st, today) == (2, 2)  # 1-2 and 4-5
+assert stats.streaks(st, date(2026, 3, 6)) == (2, 2)  # today still empty: the run goes on
+assert stats.streaks(st, date(2026, 3, 7)) == (2, 0)
+assert stats.active_days(st, date(2026, 3, 2)) == 3 and stats.active_hour(st, date(2026, 3, 1)) == 21
+days, weekly = stats.time_series(st, date(2026, 3, 1), today)
+assert not weekly and len(days) == 5 and days[1] == {"date": "2026-03-02", "seconds": 1200, "cards": 1}
+weeks, weekly = stats.time_series(st, date(2025, 3, 1), today)
+assert weekly and all(date.fromisoformat(w["date"]).weekday() == 0 for w in weeks)
+assert sum(w["seconds"] for w in weeks) == 2160 and sum(w["cards"] for w in weeks) == 2
+assert stats.cards_by_media(st) == {"/v/a.mkv": 1}
+st.execute("INSERT INTO dictionaries (id, title) VALUES (5, 'BLCU'), (6, 'HSK')")
+st.executemany("INSERT INTO dict_frequencies (dict_id, term, value, display) VALUES (?, ?, ?, '')",
+               [(5, chr(0x4E00 + i), i) for i in range(1, 1501)] + [(5, "\ufeff的", 0), (5, chr(0x4E01) + " (2)", 1), (5, "OK", 2)]
+               + [(6, "我", 1), (6, "觉得", 2), (6, "麻烦", 3), (6, "我", 4), (6, "麻烦 (2)", 3)])
+status = {"的": "known", chr(0x4E01): "known", chr(0x4E02): "ignored", chr(0x4E03): "learning", chr(0x4E00 + 1200): "known"}.get
+cov = stats.frequency_coverage(st, 5, lambda w: status(w, "unknown"))
+assert cov[0]["label"] == "Top 1k" and cov[0]["total"] == 1000, cov
+assert cov[0]["known"] == 2 + 1 and cov[0]["learning"] == 1, cov  # 的 without its BOM, 丁 (2) merged, OK dropped
+assert stats.missing_frequent(st, 5, 1000, lambda w: status(w, "unknown"))[:2] == [chr(0x4E04), chr(0x4E05)]
+hsk = stats.hsk_levels(st, 6, lambda w: {"我": "known"}.get(w, "unknown"))
+assert [(h["label"], h["total"], h["known"]) for h in hsk] == [("HSK 1", 1, 1), ("HSK 2", 1, 0), ("HSK 3", 1, 0)], hsk
+assert stats.missing_hsk(st, 6, 3, lambda w: "unknown") == ["麻烦"]
+assert stats.mined(st, {"觉得": 30}.get, 21) == {"new": 0, "learning": 0, "young": 0, "known": 1, "gone": 1}
+assert stats.mined(st, {"觉得": 10, "麻烦": 0}.get, 21) == {"new": 1, "learning": 0, "young": 1, "known": 0, "gone": 0}
+db.replace_vocab_history(st, [("2026-03-01", 1, 2), ("2026-03-05", 3, 4)], "2026-03-05|21")
+assert db.vocab_history_stamp(st) == "2026-03-05|21"
+assert stats.vocabulary(st, date(2026, 3, 2)) == [{"date": "2026-03-05", "known": 3, "learning": 4}]
+
 print("ok")

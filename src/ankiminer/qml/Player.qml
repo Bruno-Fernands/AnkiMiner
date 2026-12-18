@@ -82,7 +82,7 @@ ApplicationWindow {
     // E: card for the selected word
     function exportCard() {
         const w = selectedWord()
-        if (w) backend.exportCard(w.word, w.sentence, w.start, w.end, player.clipInfo())
+        if (w) backend.exportCard(w.word, w.sentence, w.start, w.end, Object.assign(player.clipInfo(), { mediaKey: mediaKey }))
     }
 
     // X: AI explanation of the selected word, shown in its popup (opened for it when closed)

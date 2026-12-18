@@ -1,6 +1,7 @@
 import json
 import re
 import urllib.request
+from datetime import date
 
 VERSION_REQUEST = json.dumps({"action": "version", "version": 6}).encode()
 
@@ -44,6 +45,60 @@ def fetch_cards(url: str, query: str, batch: int = 500) -> list[dict]:
     for i in range(0, len(ids), batch):
         cards += invoke(url, "cardsInfo", cards=ids[i : i + batch])
     return cards
+
+
+def fetch_reviews(url: str, card_ids, batch: int = 500) -> dict[int, list[dict]]:
+    """Review log of each card: [{"id": time in ms, "ivl": days (negative: seconds, in learning), ...}]."""
+    ids, reviews = sorted(card_ids), {}
+    for i in range(0, len(ids), batch):
+        for card_id, log in invoke(url, "getReviewsOfCards", cards=[str(c) for c in ids[i : i + batch]]).items():
+            reviews[int(card_id)] = log
+    return reviews
+
+
+def vocabulary_history(cards: list[tuple[dict, str]], reviews: dict[int, list[dict]], known_days: int,
+                       today: date) -> list[tuple[str, int, int]]:
+    """(day, known words, learning words) for every day from the first review to today, counted as classify()
+    would have that day: a word is learning from its first card's creation (a card id is its creation time
+    in ms) and known while one of its cards has a review interval >= known_days. Imported decks keep their
+    authors' old card ids, so nothing starts before the collection's first review."""
+    events: dict[str, list[tuple[int, int, int]]] = {}  # word -> [(time ms, card id, interval days)]
+    for card, field in cards:
+        if field not in card["fields"]:
+            continue
+        word = extract_word(card["fields"][field]["value"])
+        if word is None:
+            continue
+        card_id = card["cardId"]
+        events.setdefault(word, []).append((card_id, card_id, 0))
+        events[word] += [(r["id"], card_id, max(0, r["ivl"])) for r in reviews.get(card_id, [])]
+    if not events:
+        return []
+    reviewed = [r["id"] for log in reviews.values() for r in log]
+    floor = min(reviewed) if reviewed else min(t for word_events in events.values() for t, _, _ in word_events)
+    events = {w: [(max(t, floor), c, i) for t, c, i in word_events] for w, word_events in events.items()}
+    first = date.fromtimestamp(floor / 1000)
+    days = (today - first).days + 1
+    changes = {"known": [0] * (days + 1), "learning": [0] * (days + 1)}  # +1 where a span starts, -1 after it
+    for word_events in events.values():
+        intervals, spans = {}, []  # spans: [(first day index, status)]
+        for t, card_id, ivl in sorted(word_events):
+            intervals[card_id] = ivl
+            status = "known" if max(intervals.values()) >= known_days else "learning"
+            day = min(days - 1, max(0, (date.fromtimestamp(t / 1000) - first).days))
+            if spans and spans[-1][0] == day:
+                spans[-1] = (day, status)  # the status at the end of the day counts
+            elif not spans or spans[-1][1] != status:
+                spans.append((day, status))
+        for i, (day, status) in enumerate(spans):
+            changes[status][day] += 1
+            changes[status][spans[i + 1][0] if i + 1 < len(spans) else days] -= 1
+    rows, known, learning = [], 0, 0
+    for i in range(days):
+        known += changes["known"][i]
+        learning += changes["learning"][i]
+        rows.append((date.fromordinal(first.toordinal() + i).isoformat(), known, learning))
+    return rows
 
 
 def _escape(name: str) -> str:

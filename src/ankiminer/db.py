@@ -79,6 +79,12 @@ CREATE TABLE IF NOT EXISTS sync_state (
     name TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+-- words in Anki per day, rebuilt from Anki's review log (anki.vocabulary_history) at most once a day
+CREATE TABLE IF NOT EXISTS vocab_history (
+    day TEXT PRIMARY KEY,
+    known INTEGER NOT NULL,
+    learning INTEGER NOT NULL
+);
 -- AI explanations of a word in its sentence (ai.py): asked once, reused by the popup and the card
 CREATE TABLE IF NOT EXISTS ai_explanations (
     word TEXT NOT NULL,
@@ -126,6 +132,9 @@ def _migrate(con: sqlite3.Connection) -> None:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN uid TEXT")
                 con.execute(f"UPDATE {table} SET uid = lower(hex(randomblob(16))) WHERE uid IS NULL")
             con.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS {table}_uid ON {table} (uid)")
+        # cards remember the video they were made from (statistics; not synced: the server doesn't keep it)
+        if "media_key" not in {row[1] for row in con.execute("PRAGMA table_info(cards)")}:
+            con.execute("ALTER TABLE cards ADD COLUMN media_key TEXT NOT NULL DEFAULT ''")
 
 
 def _mark(con: sqlite3.Connection, collection: str, key: str) -> None:
@@ -152,6 +161,10 @@ def anki_word_status(con: sqlite3.Connection) -> dict[str, str]:
     return dict(con.execute("SELECT word, status FROM anki_words").fetchall())
 
 
+def anki_word_intervals(con: sqlite3.Connection) -> dict[str, int]:
+    return dict(con.execute("SELECT word, interval FROM anki_words").fetchall())
+
+
 def word_overrides(con: sqlite3.Connection) -> dict[str, str]:
     return dict(con.execute("SELECT word, status FROM word_overrides").fetchall())
 
@@ -170,17 +183,31 @@ def clear_override(con: sqlite3.Connection, word: str) -> None:
         _mark(con, "word_status", word)
 
 
-def add_card(con: sqlite3.Connection, created_at: str, word: str, note_id: int) -> None:
+def add_card(con: sqlite3.Connection, created_at: str, word: str, note_id: int, media_key: str = "") -> None:
     with con:
         uid = uuid.uuid4().hex
-        con.execute("INSERT INTO cards (uid, created_at, word, anki_note_id) VALUES (?, ?, ?, ?)",
-                    (uid, created_at, word, note_id))
+        con.execute("INSERT INTO cards (uid, created_at, word, anki_note_id, media_key) VALUES (?, ?, ?, ?, ?)",
+                    (uid, created_at, word, note_id, media_key))
         _mark(con, "card", uid)
 
 
 def card_note_ids(con: sqlite3.Connection, word: str) -> list[int]:
     """Anki notes of the cards AnkiMiner made for this word."""
     return [r[0] for r in con.execute("SELECT DISTINCT anki_note_id FROM cards WHERE word = ? AND anki_note_id IS NOT NULL", (word,))]
+
+
+def vocab_history_stamp(con: sqlite3.Connection) -> str:
+    """When the history was last rebuilt and with which known interval: "2026-12-18|21"."""
+    row = con.execute("SELECT value FROM sync_state WHERE name = 'vocab_history'").fetchone()
+    return row[0] if row else ""
+
+
+def replace_vocab_history(con: sqlite3.Connection, rows: list[tuple[str, int, int]], stamp: str) -> None:
+    with con:
+        con.execute("DELETE FROM vocab_history")
+        con.executemany("INSERT INTO vocab_history (day, known, learning) VALUES (?, ?, ?)", rows)
+        # sync_state is only read by name, so this local marker doesn't touch the account sync
+        con.execute("INSERT OR REPLACE INTO sync_state (name, value) VALUES ('vocab_history', ?)", (stamp,))
 
 
 def ai_explanation(con: sqlite3.Connection, word: str, sentence: str) -> str:

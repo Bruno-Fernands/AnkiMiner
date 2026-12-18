@@ -92,6 +92,7 @@ ApplicationWindow {
 
                 NavItem { pageId: "home"; label: "Home"; iconName: "home" }
                 NavItem { pageId: "library"; label: "Library"; iconName: "library" }
+                NavItem { pageId: "stats"; label: "Statistics"; iconName: "chart" }
                 NavItem { pageId: "settings"; label: "Settings"; iconName: "settings" }
 
                 Item { Layout.fillHeight: true }
@@ -138,13 +139,14 @@ ApplicationWindow {
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: ["home", "library", "settings"].indexOf(win.page)
+            currentIndex: ["home", "library", "stats", "settings"].indexOf(win.page)
             HomePage {
                 onOpenFileRequested: videoDialog.open()
                 onOpenMediaRequested: media => win.openMedia(media)
                 onLibraryRequested: win.page = "library"
             }
             LibraryPage { onOpenMediaRequested: media => win.openMedia(media) }
+            StatsPage { onOpenMediaRequested: media => win.openMedia(media) }
             SettingsPage {}
         }
     }

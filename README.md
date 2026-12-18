@@ -16,6 +16,7 @@ AnkiMiner is a desktop app for learning Chinese by watching videos. It shows sub
 - Subtitles shown in simplified Chinese, traditional Chinese or as in the original, with optional pinyin above them.
 - Subtitle list and video statistics: percentage known, i+1 sentences and the most frequent unknown words.
 - Library with the progress of each video.
+- Statistics page: known words over time (rebuilt from your Anki review history), coverage of the most frequent words and of each HSK level with the words still missing, time and cards per day, which video to watch next, and the state of the cards you mined.
 
 ### Player shortcuts
 
