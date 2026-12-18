@@ -136,7 +136,7 @@ def import_yomitan(con: sqlite3.Connection, zip_path: Path) -> dict:
             if name.startswith("term_meta_bank"):
                 # [term, "freq", data]; pitch / ipa entries are ignored
                 if len(entry) >= 3 and entry[1] == "freq" and (f := frequency(entry[2])):
-                    freqs.append((entry[0], *f))
+                    freqs.append((entry[0].strip("\ufeff "), *f))  # some lists start with a byte-order mark
             elif len(entry) >= 6:
                 # [term, reading, definitionTags, rules, score, glossary, sequence, termTags]
                 lines = glossary_lines(entry[5])
