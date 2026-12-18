@@ -542,6 +542,7 @@ Item {
 
     Popup {  // unknown words of a frequency tier or an HSK level
         id: missing
+        objectName: "missingWords"
         property string title
         property var words: []
         function show(kind, dictId, value, heading) {
@@ -551,7 +552,7 @@ Item {
         }
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: Math.min(560, page.width - 64)
+        width: Math.min(800, page.width - 64)
         height: Math.min(600, page.height - 64)
         modal: true
         focus: true  // Esc closes it
@@ -579,14 +580,47 @@ Item {
                 model: missing.words
                 ScrollBar.vertical: ScrollBar {}
                 delegate: RowLayout {
+                    id: wordRow
                     required property var modelData
+                    // stays in the list once changed, so a misclick is easy to undo
+                    readonly property string status: { backend.statusRevision; return backend.wordStatus(modelData.word) }
                     width: ListView.view.width - 12
                     height: 44
                     spacing: 14
-                    Text { text: backend.convertScript(modelData.word, backend.subtitleScript); color: Theme.ink
+                    Text { text: backend.convertScript(wordRow.modelData.word, backend.subtitleScript)
+                           color: wordRow.status === "unknown" || wordRow.status === "learning" ? Theme.status[wordRow.status] : Theme.ink
                            font.family: Theme.hanFont(backend.subtitleScript); font.pixelSize: 20; Layout.preferredWidth: 90 }
-                    Text { text: modelData.pinyin; color: Theme.accent; font.pixelSize: 13; Layout.preferredWidth: 110; elide: Text.ElideRight }
-                    Text { text: modelData.gloss; color: Theme.muted; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Text { text: wordRow.modelData.pinyin; color: Theme.accent; font.pixelSize: 13; Layout.preferredWidth: 110; elide: Text.ElideRight }
+                    Text { text: wordRow.modelData.gloss; color: Theme.muted; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Rectangle {  // status picker, like the word popup's
+                        Layout.preferredWidth: 300
+                        implicitHeight: 28
+                        radius: Math.max(4, Theme.radius - 2)
+                        color: "transparent"
+                        border.color: Theme.line
+                        clip: true
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: 0
+                            Repeater {
+                                model: ["known", "learning", "unknown", "ignored"]
+                                Rectangle {
+                                    required property string modelData
+                                    required property int index
+                                    readonly property bool on: wordRow.status === modelData
+                                    readonly property color tint: Theme.status[modelData] === Theme.ink ? Theme.accent : Theme.status[modelData]
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    color: on ? Theme.alpha(tint, 0.16) : segHover.hovered ? Theme.alpha(Theme.ink, 0.05) : "transparent"
+                                    Rectangle { visible: index > 0; width: 1; height: parent.height; color: Theme.line }
+                                    Text { anchors.centerIn: parent; text: Theme.statusNames[modelData]; font.pixelSize: 12
+                                           font.weight: parent.on ? Font.DemiBold : Font.Normal; color: parent.on ? parent.tint : Theme.muted }
+                                    HoverHandler { id: segHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: backend.setWordStatus(wordRow.modelData.word, modelData) }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

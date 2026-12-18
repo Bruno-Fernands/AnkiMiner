@@ -322,6 +322,10 @@ class Backend(QObject):
 
     statusRevision = Property(int, lambda self: self._status_revision, notify=wordStatusChanged)
 
+    @Slot(str, result=str)
+    def wordStatus(self, word: str) -> str:
+        return self._status(word)
+
     @Slot(str, str)
     def setWordStatus(self, word: str, status: str):
         if not word or status not in db.STATUSES:
