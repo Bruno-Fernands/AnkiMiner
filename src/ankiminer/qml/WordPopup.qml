@@ -71,6 +71,10 @@ Popup {
         aiError = ""
         aiBusy = true
         backend.explainWord(displayed, displaySentence)
+        scrollToEnd()
+    }
+    function scrollToEnd() {  // the explanation is at the bottom, below long definitions
+        Qt.callLater(() => { const f = scroll.contentItem; f.contentY = Math.max(0, f.contentHeight - f.height) })
     }
 
     property var ankiNotes: []  // Anki notes that already hold the word
@@ -82,6 +86,7 @@ Popup {
             popup.aiBusy = false
             popup.aiText = text
             popup.aiError = error
+            popup.scrollToEnd()
         }
         function onCardExportChanged() {  // a card just made for this word: look again
             if (popup.opened && !backend.exportingCard) backend.findAnkiNotes(popup.word)
@@ -110,6 +115,7 @@ Popup {
     component Muted: Text { color: Theme.muted; font.pixelSize: 13; wrapMode: Text.Wrap; Layout.fillWidth: true }
 
     contentItem: ScrollView {
+        id: scroll
         contentWidth: availableWidth
         clip: true
 
@@ -136,86 +142,36 @@ Popup {
                         Text { id: statusText; anchors.centerIn: parent; text: Theme.statusNames[popup.info.status] || ""
                                color: Theme.status[popup.info.status] || Theme.ink; font.pixelSize: 12; font.weight: Font.DemiBold }
                     }
-                AppButton {
+                ColumnLayout {
                     Layout.alignment: Qt.AlignTop
                     Layout.topMargin: 4
-                    kind: "primary"
-                    text: "Create card"
-                    shortcutHint: "E"
-                    enabled: !backend.exportingCard
-                    onClicked: popup.exportRequested()
-                }
-            }
-
-            Rectangle {  // already in Anki
-                Layout.fillWidth: true
-                visible: popup.ankiNotes.length > 0
-                implicitHeight: 40
-                radius: Math.max(4, Theme.radius - 2)
-                color: Theme.alpha(Theme.accent, 0.1)
-                border.color: Theme.alpha(Theme.accent, 0.35)
-                RowLayout {
-                    anchors { fill: parent; leftMargin: 12; rightMargin: 4 }
-                    spacing: 8
-                    Icon { glyph: "cards"; color: Theme.accent; sourceSize: Qt.size(16, 16) }
-                    Text {
-                        Layout.fillWidth: true
-                        text: popup.ankiNotes.length === 1 ? "Already in Anki" : "Already in Anki in " + popup.ankiNotes.length + " notes"
-                        color: Theme.ink
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
-                    }
-                    AppButton {
-                        kind: "ghost"
-                        text: "Open in Anki"
-                        implicitHeight: 32
-                        onClicked: backend.openAnkiNotes(popup.ankiNotes)
-                    }
-                }
-            }
-
-            Rectangle {  // AI explanation
-                Layout.fillWidth: true
-                visible: backend.aiReady || popup.aiText !== ""
-                implicitHeight: aiColumn.implicitHeight + 20
-                radius: Math.max(4, Theme.radius - 2)
-                color: Theme.surface2
-                ColumnLayout {
-                    id: aiColumn
-                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10; leftMargin: 12 }
                     spacing: 6
-                    RowLayout {
-                        Layout.fillWidth: true
-                        visible: popup.aiText === ""
-                        Text {
-                            Layout.fillWidth: true
-                            text: popup.aiBusy ? "Asking the AI…" : popup.aiError || "What does it mean in this sentence?"
-                            color: popup.aiError && !popup.aiBusy ? Theme.status.unknown : Theme.muted
-                            font.pixelSize: 13
-                            wrapMode: Text.Wrap
-                        }
-                        AppButton {
-                            kind: "secondary"
-                            text: popup.aiError ? "Try again" : "Explain with AI"
-                            shortcutHint: "X"
-                            implicitHeight: 32
-                            enabled: !popup.aiBusy
-                            onClicked: popup.explain()
-                        }
+                    AppButton {
+                        kind: "primary"
+                        text: "Create card"
+                        shortcutHint: "E"
+                        enabled: !backend.exportingCard
+                        onClicked: popup.exportRequested()
                     }
-                    Text {
-                        visible: popup.aiText !== ""
-                        text: "AI EXPLANATION"
-                        color: Theme.faint; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 0.6
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        visible: popup.aiText !== ""
-                        text: popup.aiText
-                        color: Theme.ink
-                        font.pixelSize: 14
-                        lineHeight: 1.1
-                        wrapMode: Text.Wrap
+                    Rectangle {  // already in Anki: a click opens its notes in Anki's browser
+                        Layout.alignment: Qt.AlignRight
+                        visible: popup.ankiNotes.length > 0
+                        implicitWidth: inAnkiRow.implicitWidth + 16; implicitHeight: 22; radius: 11
+                        color: Theme.alpha(Theme.accent, inAnkiHover.hovered ? 0.2 : 0.1)
+                        border.color: Theme.alpha(Theme.accent, 0.35)
+                        Row {
+                            id: inAnkiRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            Icon { glyph: "cards"; color: Theme.accent; sourceSize: Qt.size(12, 12); anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: "In Anki" + (popup.ankiNotes.length > 1 ? " ×" + popup.ankiNotes.length : "")
+                                   color: Theme.accent; font.pixelSize: 12; font.weight: Font.DemiBold }
+                        }
+                        HoverHandler { id: inAnkiHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: backend.openAnkiNotes(popup.ankiNotes) }
+                        ToolTip.visible: inAnkiHover.hovered
+                        ToolTip.delay: 400
+                        ToolTip.text: "Already in Anki: open in Anki's browser"
                     }
                 }
             }
@@ -347,6 +303,52 @@ Popup {
                                text: popup.displaySentence.substring(modelData.start, modelData.end) }
                         HoverHandler { id: altHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: popup.select(modelData) }
+                    }
+                }
+            }
+
+            Rectangle {  // AI explanation
+                Layout.fillWidth: true
+                visible: backend.aiReady || popup.aiText !== ""
+                implicitHeight: aiColumn.implicitHeight + 20
+                radius: Math.max(4, Theme.radius - 2)
+                color: Theme.surface2
+                ColumnLayout {
+                    id: aiColumn
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10; leftMargin: 12 }
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: popup.aiText === ""
+                        Text {
+                            Layout.fillWidth: true
+                            text: popup.aiBusy ? "Asking the AI…" : popup.aiError || "What does it mean in this sentence?"
+                            color: popup.aiError && !popup.aiBusy ? Theme.status.unknown : Theme.muted
+                            font.pixelSize: 13
+                            wrapMode: Text.Wrap
+                        }
+                        AppButton {
+                            kind: "secondary"
+                            text: popup.aiError ? "Try again" : "Explain with AI"
+                            shortcutHint: "X"
+                            implicitHeight: 32
+                            enabled: !popup.aiBusy
+                            onClicked: popup.explain()
+                        }
+                    }
+                    Text {
+                        visible: popup.aiText !== ""
+                        text: "AI EXPLANATION"
+                        color: Theme.faint; font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 0.6
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: popup.aiText !== ""
+                        text: popup.aiText
+                        color: Theme.ink
+                        font.pixelSize: 14
+                        lineHeight: 1.1
+                        wrapMode: Text.Wrap
                     }
                 }
             }
