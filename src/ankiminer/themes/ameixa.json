@@ -1,0 +1,13 @@
+{
+  "name": "Ameixa",
+  "order": 6,
+  "dark": true,
+  "colors": {
+    "bg": "#130f19", "side": "#0f0c15", "surface": "#1a1522", "surface2": "#231c2d", "line": "#2e2539",
+    "ink": "#efe9f6", "muted": "#9e93ae", "faint": "#675d77",
+    "accent": "#b597ff", "accentInk": "#150a28",
+    "unknown": "#ff6f86", "learning": "#ffd36e", "known": "#efe9f6"
+  },
+  "radius": 14,
+  "fonts": { "ui": "Inter Variable", "han": "Noto Sans CJK SC", "heading": "Inter Variable", "headingWeight": 700 }
+}

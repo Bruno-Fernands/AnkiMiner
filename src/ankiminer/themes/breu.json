@@ -1,0 +1,13 @@
+{
+  "name": "Breu",
+  "order": 8,
+  "dark": true,
+  "colors": {
+    "bg": "#000000", "side": "#000000", "surface": "#0b0b0c", "surface2": "#151517", "line": "#1f1f22",
+    "ink": "#f5f5f5", "muted": "#8e8e93", "faint": "#5a5a60",
+    "accent": "#ff9f52", "accentInk": "#1f0c00",
+    "unknown": "#ff5c5c", "learning": "#ffd84d", "known": "#f5f5f5"
+  },
+  "radius": 4,
+  "fonts": { "ui": "Inter Variable", "han": "Noto Sans CJK SC", "heading": "Inter Variable", "headingWeight": 800 }
+}

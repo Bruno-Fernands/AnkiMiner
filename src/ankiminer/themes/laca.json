@@ -1,0 +1,13 @@
+{
+  "name": "Laca",
+  "order": 4,
+  "dark": true,
+  "colors": {
+    "bg": "#130b0a", "side": "#0f0807", "surface": "#1c1210", "surface2": "#261917", "line": "#33221f",
+    "ink": "#f3e8e1", "muted": "#a8918a", "faint": "#6f5a54",
+    "accent": "#5cc49c", "accentInk": "#04150e",
+    "unknown": "#ff6a5c", "learning": "#f2c55c", "known": "#f3e8e1"
+  },
+  "radius": 8,
+  "fonts": { "ui": "Inter Variable", "han": "Noto Serif CJK SC", "heading": "Noto Serif CJK SC", "headingWeight": 700 }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "Porcelana",
+  "order": 5,
+  "dark": false,
+  "colors": {
+    "bg": "#edf1f7", "side": "#e3e9f2", "surface": "#fafcfe", "surface2": "#e7edf6", "line": "#d0d9e6",
+    "ink": "#132036", "muted": "#56667f", "faint": "#8e9cb2",
+    "accent": "#1f4fa8", "accentInk": "#f4f7fd",
+    "unknown": "#c42d3a", "learning": "#a87300", "known": "#132036"
+  },
+  "radius": 10,
+  "fonts": { "ui": "Inter Variable", "han": "Noto Serif CJK SC", "heading": "Inter Variable", "headingWeight": 650 }
+}

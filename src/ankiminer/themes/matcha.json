@@ -1,0 +1,13 @@
+{
+  "name": "Matcha",
+  "order": 7,
+  "dark": true,
+  "colors": {
+    "bg": "#15120e", "side": "#110e0b", "surface": "#1d1914", "surface2": "#26211a", "line": "#322b22",
+    "ink": "#eee7da", "muted": "#a39782", "faint": "#6d6354",
+    "accent": "#a6c96a", "accentInk": "#121a06",
+    "unknown": "#ff7262", "learning": "#f3cd5b", "known": "#eee7da"
+  },
+  "radius": 12,
+  "fonts": { "ui": "Inter Variable", "han": "Noto Sans CJK SC", "heading": "Noto Serif CJK SC", "headingWeight": 600 }
+}

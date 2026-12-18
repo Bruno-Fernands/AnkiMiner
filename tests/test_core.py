@@ -299,7 +299,9 @@ with tempfile.TemporaryDirectory() as d:
     (user / "lixo.json").write_text("not json")
     loaded = themes.load_all(user)
     assert "meu" in loaded and "quebrado" not in loaded and "lixo" not in loaded
-    assert list(loaded).index("meu") == 3 and loaded["meu"]["fonts"]["han"] == "Noto Sans CJK SC"
+    order = list(loaded)  # by order, then name: "Meu tema" (5) comes right before Porcelana (5)
+    assert order.index("meu") == order.index("porcelana") - 1 and loaded["meu"]["fonts"]["han"] == "Noto Sans CJK SC"
+    assert len(builtin) == 8 and all(t["name"] for t in builtin.values())
 
 # --- library and activity
 from datetime import date
